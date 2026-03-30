@@ -1,0 +1,152 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { signIn } from "@/lib/auth-client";
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    const { error: err } = await signIn.email({ email, password, callbackURL: "/dashboard" });
+    if (err) {
+      setError(err.message ?? "Email o contraseña incorrectos");
+      setLoading(false);
+    } else {
+      router.push("/dashboard");
+      router.refresh();
+    }
+  }
+
+  return (
+    <div
+      style={{
+        minHeight: "80vh",
+        background: "var(--gray-50)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "2rem 1.5rem",
+      }}
+    >
+      <div style={{ width: "100%", maxWidth: 400 }}>
+        <div style={{ textAlign: "center", marginBottom: "2rem" }}>
+          <Link
+            href="/"
+            style={{
+              fontFamily: "'Fraunces', Georgia, serif",
+              fontWeight: 700,
+              fontSize: "1.75rem",
+              color: "var(--blue-600)",
+              textDecoration: "none",
+              display: "block",
+              marginBottom: "0.5rem",
+            }}
+          >
+            De Boca en Boca
+          </Link>
+          <p style={{ color: "var(--gray-500)", fontSize: "0.9375rem" }}>
+            Ingresá a tu cuenta
+          </p>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            background: "#fff",
+            borderRadius: 16,
+            padding: "2rem",
+            border: "1.5px solid var(--gray-200)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1rem",
+          }}
+        >
+          <div>
+            <label
+              style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--gray-700)", marginBottom: 6 }}
+            >
+              Email
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="tu@email.com"
+              style={{
+                width: "100%",
+                padding: "0.625rem 0.875rem",
+                borderRadius: 8,
+                border: "1.5px solid var(--gray-200)",
+                fontSize: "0.9375rem",
+                outline: "none",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              style={{ display: "block", fontSize: "0.875rem", fontWeight: 600, color: "var(--gray-700)", marginBottom: 6 }}
+            >
+              Contraseña
+            </label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              style={{
+                width: "100%",
+                padding: "0.625rem 0.875rem",
+                borderRadius: 8,
+                border: "1.5px solid var(--gray-200)",
+                fontSize: "0.9375rem",
+                outline: "none",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+
+          {error && (
+            <p style={{ color: "#dc2626", fontSize: "0.875rem", margin: 0 }}>{error}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              padding: "0.75rem",
+              borderRadius: 8,
+              background: loading ? "var(--gray-400)" : "var(--blue-600)",
+              color: "#fff",
+              fontWeight: 700,
+              fontSize: "1rem",
+              border: "none",
+              cursor: loading ? "not-allowed" : "pointer",
+            }}
+          >
+            {loading ? "Ingresando..." : "Ingresar"}
+          </button>
+
+          <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--gray-500)", margin: 0 }}>
+            ¿No tenés cuenta?{" "}
+            <Link href="/registro" style={{ color: "var(--blue-600)", fontWeight: 600 }}>
+              Registrate
+            </Link>
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}

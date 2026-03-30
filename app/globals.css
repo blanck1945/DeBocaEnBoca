@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=DM+Sans:wght@400;500;600&display=swap');
+
+:root {
+  --blue-950: #0a1628;
+  --blue-900: #0f2040;
+  --blue-800: #1a3260;
+  --blue-700: #1e3a8a;
+  --blue-600: #1e40af;
+  --blue-500: #2563eb;
+  --blue-400: #3b82f6;
+  --blue-100: #dbeafe;
+  --blue-50:  #eff6ff;
+
+  --amber-500: #f59e0b;
+  --amber-400: #fbbf24;
+  --amber-300: #fcd34d;
+  --amber-100: #fef3c7;
+
+  --gray-950: #0c0f14;
+  --gray-900: #111827;
+  --gray-800: #1f2937;
+  --gray-700: #374151;
+  --gray-500: #6b7280;
+  --gray-400: #9ca3af;
+  --gray-200: #e5e7eb;
+  --gray-100: #f3f4f6;
+  --gray-50:  #f9fafb;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  color: var(--gray-900);
+  background: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+}
+
+/* ── Hover utilities (usables en Server Components) ── */
+
+.nav-link:hover {
+  background: var(--blue-50) !important;
+  color: var(--blue-600) !important;
+}
+
+.card-hover {
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.card-hover:hover {
+  border-color: var(--blue-400) !important;
+  box-shadow: 0 4px 20px rgba(30, 64, 175, 0.12) !important;
+  transform: translateY(-2px);
+}
+
+.result-hover {
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.result-hover:hover {
+  border-color: var(--blue-400) !important;
+  box-shadow: 0 4px 20px rgba(30, 64, 175, 0.1) !important;
+}
+
+.sidebar-link:hover {
+  background: var(--blue-50) !important;
+  color: var(--blue-600) !important;
+}
+
+.forum-row:hover {
+  border-color: var(--blue-300) !important;
+  box-shadow: 0 4px 16px rgba(30, 64, 175, 0.1) !important;
+}
