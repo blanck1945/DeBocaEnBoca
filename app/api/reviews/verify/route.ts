@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { reviews, oficioProfiles } from "@/db/schema";
-import { eq, avg, count } from "drizzle-orm";
+import { reviews } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { recalcProfileStatsForPublished } from "@/lib/review-stats";
 
-export async function GET(req: NextRequest) {
-  const token = req.nextUrl.searchParams.get("token");
+export async function GET(req: Request) {
+  const token = new URL(req.url).searchParams.get("token");
 
   if (!token) {
     return NextResponse.redirect(new URL("/?reviewError=invalid", req.url));
@@ -41,22 +42,9 @@ export async function GET(req: NextRequest) {
     })
     .where(eq(reviews.id, review.id));
 
-  // Recalculate profile stats only if published
   if (finalStatus === "published") {
     const now = new Date();
-    const [stats] = await db
-      .select({ avg: avg(reviews.rating), count: count(reviews.id) })
-      .from(reviews)
-      .where(eq(reviews.oficioProfileId, review.oficioProfileId));
-
-    await db
-      .update(oficioProfiles)
-      .set({
-        avgRating: Number(stats.avg ?? 0),
-        reviewCount: Number(stats.count ?? 0),
-        updatedAt: now,
-      })
-      .where(eq(oficioProfiles.id, review.oficioProfileId));
+    await recalcProfileStatsForPublished(review.oficioProfileId, now);
   }
 
   const redirectPath =

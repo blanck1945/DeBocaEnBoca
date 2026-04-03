@@ -1,19 +1,55 @@
 /**
  * seed-demo.ts
- * Crea 20 profesionales de demostración con reseñas realistas.
+ * Crea 20 profesionales de demostración con reseñas, posts y comentarios de foro, y citas de calendario.
  * Correr: npm run db:seed-demo
+ *
+ * Misma DB que la app (`./index`): Turso o SQLite local según TURSO_DATABASE_URL.
  */
-import "dotenv/config";
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { eq } from "drizzle-orm";
-import { user, account, oficioProfiles, reviews, oficioCategories, neighborhoods, forumPosts } from "./schema";
-
-const sqlite = new Database(process.env.DB_PATH ?? "jojolan.db");
-sqlite.pragma("foreign_keys = ON");
-const db = drizzle(sqlite);
+import "./load-env";
+import { avg, count, eq } from "drizzle-orm";
+import { approximateNeighborhoodCentroid } from "../lib/neighborhood-geo";
+import { db } from "./index";
+import {
+  user,
+  account,
+  oficioProfiles,
+  reviews,
+  oficioCategories,
+  neighborhoods,
+  forumPosts,
+  forumComments,
+  appointments,
+} from "./schema";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function formatDateYMD(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function formatTimeHM(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** Misma lógica que `last6MonthKeys()` en app/dashboard/estadisticas/page.tsx: 6 meses calendario hasta el mes actual. */
+function rollingSixMonthStarts(now: Date): Date[] {
+  const d = new Date(now);
+  d.setDate(1);
+  const out: Date[] = [];
+  for (let i = 5; i >= 0; i--) {
+    out.push(new Date(d.getFullYear(), d.getMonth() - i, 1));
+  }
+  return out;
+}
+
+function dateAtNoonInMonth(year: number, monthIndex: number, day: number): Date {
+  const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const d = Math.min(Math.max(1, day), lastDay);
+  return new Date(year, monthIndex, d, 12, 30, 0, 0);
+}
 
 async function getCatId(slug: string): Promise<number> {
   const [row] = await db.select({ id: oficioCategories.id }).from(oficioCategories).where(eq(oficioCategories.slug, slug));
@@ -27,19 +63,113 @@ async function getNbId(slug: string): Promise<number> {
   return row.id;
 }
 
-// ─── Pool de vecinos que dejan reseñas ───────────────────────────────────────
+/** Coordenadas de demo: mismas reglas que en producción (BD del barrio o centro aproximado). */
+async function getWorkCoordsForNbSlug(slug: string): Promise<{
+  workLatitude: number;
+  workLongitude: number;
+  geocodeSource: string;
+}> {
+  const [row] = await db
+    .select({
+      slug: neighborhoods.slug,
+      jurisdiction: neighborhoods.jurisdiction,
+      latitude: neighborhoods.latitude,
+      longitude: neighborhoods.longitude,
+    })
+    .from(neighborhoods)
+    .where(eq(neighborhoods.slug, slug))
+    .limit(1);
+  if (!row) throw new Error(`Barrio no encontrado: ${slug}`);
+  if (row.latitude != null && row.longitude != null) {
+    return {
+      workLatitude: row.latitude,
+      workLongitude: row.longitude,
+      geocodeSource: "neighborhood_db",
+    };
+  }
+  const c = approximateNeighborhoodCentroid(row.slug, row.jurisdiction);
+  return {
+    workLatitude: c.latitude,
+    workLongitude: c.longitude,
+    geocodeSource: "neighborhood_centroid",
+  };
+}
 
-const REVIEWERS = [
-  { id: "demo-rev-01", name: "Ana García",      email: "ana.garcia.demo@bocaaboca.com" },
-  { id: "demo-rev-02", name: "Martín Suárez",   email: "martin.suarez.demo@bocaaboca.com" },
-  { id: "demo-rev-03", name: "Laura Gómez",     email: "laura.gomez.demo@bocaaboca.com" },
-  { id: "demo-rev-04", name: "Facundo López",   email: "facundo.lopez.demo@bocaaboca.com" },
-  { id: "demo-rev-05", name: "Verónica Ruiz",   email: "veronica.ruiz.demo@bocaaboca.com" },
-  { id: "demo-rev-06", name: "Diego Martínez",  email: "diego.martinez.demo@bocaaboca.com" },
-  { id: "demo-rev-07", name: "Claudia Méndez",  email: "claudia.mendez.demo@bocaaboca.com" },
-  { id: "demo-rev-08", name: "Rodrigo Blanco",  email: "rodrigo.blanco.demo@bocaaboca.com" },
-  { id: "demo-rev-09", name: "Sabrina Torres",  email: "sabrina.torres.demo@bocaaboca.com" },
-  { id: "demo-rev-10", name: "Nicolás Herrera", email: "nicolas.herrera.demo@bocaaboca.com" },
+// ─── Nombres para reseñas/foro sin cuenta (vecinos anónimos en el seed) ──────
+
+const GUEST_VECINO_NAMES = [
+  "Ana García",
+  "Martín Suárez",
+  "Laura Gómez",
+  "Facundo López",
+  "Verónica Ruiz",
+  "Diego Martínez",
+  "Claudia Méndez",
+  "Rodrigo Blanco",
+  "Sabrina Torres",
+  "Nicolás Herrera",
+];
+
+function demoWorkAddress(localidad: string, provincia: "caba" | "pba", salt: number): string {
+  const n = 1200 + (Math.abs(salt) % 8900);
+  if (provincia === "pba") {
+    return `Calle ${salt % 220} ${n}, ${localidad}, Provincia de Buenos Aires`;
+  }
+  return `Av. Corrientes ${n}, ${localidad}, CABA`;
+}
+
+/** Textos de comentarios demo en hilos del foro (50). */
+const FORUM_COMMENT_BODIES = [
+  "+1, mismo problema el año pasado y me lo resolvió rápido.",
+  "Gracias por compartir, me sirve un montón.",
+  "¿Alguien sabe si atiende fines de semana?",
+  "Yo también lo contraté, muy serio el trato.",
+  "Ojo con pedir presupuesto por WhatsApp sin visita, a veces cambia.",
+  "De acuerdo, siempre pido matrícula antes de dejar entrar a alguien.",
+  "En Belgrano está complicado encontrar electricista con agenda, +1 a la recomendación.",
+  "Mala leche con la mudanza, gracias por avisar.",
+  "¿Cuánto les salió el trabajo completo? Así comparo.",
+  "Acá en Caballito uso a alguien de confianza pero no lo tengo en la plataforma todavía.",
+  "Para olor a gas no hay que esperar, cortá la llave y ventilá.",
+  "La terraza quedó hermosa, felicitaciones por el proyecto.",
+  "15 lucas me parece razonable si fue urgente y de noche.",
+  "Pablo tiene buenas referencias en el barrio, yo iría con medición previa.",
+  "Hue + Alexa va como piña si el cableado lo dejás prolijo.",
+  "Fin de obra es otro mundo, conviene alguien que traiga equipo industrial.",
+  "Valeria me la recomendaron en un grupo de vecinos, todo bien.",
+  "Sumo a Ramón para Palermo, vino dos veces a casa.",
+  "Miguel me cambió el tablero sin drama, factura y garantía.",
+  "El truco es pedir 3 presupuestos y que vengan a ver el trabajo.",
+  "Si el precio es muy bajo, desconfiá; el gas no es joda.",
+  "¿Alguien probó el mismo servicio en Nuñez? Por cercanía.",
+  "Yo tuve que renegociar tiempos pero el resultado fue bueno.",
+  "Me salvó un domingo con una pérdida, le debo una.",
+  "Recomiendo dejar escrito qué incluye el presupuesto.",
+  "En mi edificio el consorcio tiene electricista de cabecera, pero para particular busco así.",
+  "Gracias por el alerta, lo comparto en el grupo del barrio.",
+  "La limpieza post-obra es lo mejor que le podés hacer al depto.",
+  "Para cocina a medida medí todo dos veces, después no hay vuelta atrás.",
+  "Domótica: ojo con el neutro en el tablero viejo.",
+  "Sebastián me explicó el tema de la manguera, muy claro.",
+  "Jorge dejó la obra impecable, sin polvo en el resto de la casa.",
+  "Lucía tiene buen ojo para plantas de poco sol.",
+  "Héctor abrió sin romper nada, eso cuenta.",
+  "Roberto me cotizó caro pero cumplió fechas; cada caso es distinto.",
+  "Daniel me asesoró antes de comprar los Hue, ahorré quilombos.",
+  "Silvia trajo productos específicos para cal, no cualquier detergente.",
+  "¿Alguien más con experiencia con mudanzas interprovinciales?",
+  "Yo priorizo referencias de vecinos antes que anuncios.",
+  "Para pintura pedí muestra de color en la pared, salvavidas.",
+  "Gas: siempre olor a quemado raro, llamá al matriculado.",
+  "En Recoleta hay mucha oferta pero poca agenda corta.",
+  "Me sumo al hilo: Caballito pintores hay varios, electricista costó más.",
+  "¿Hay forma de verificar la matrícula online antes de llamar?",
+  "Yo casi caigo en un 'gasista' sin papeles, nunca más.",
+  "Presupuesto cerrado por escrito + plazos, básico.",
+  "Para adultos mayores la paciencia pesa más que el precio.",
+  "Recomiendo sacar fotos del antes/después por las dudas.",
+  "Si el profesional no llega, avisá y listo; la comunicación salva.",
+  "Cierro diciendo que la segunda opinión nunca está de más.",
 ];
 
 // ─── Datos de los profesionales ──────────────────────────────────────────────
@@ -419,17 +549,6 @@ async function run() {
   const now = new Date();
   const PASSWORD = "bocaaboca123";
 
-  // Crear pool de vecinos revisores
-  console.log("Creando usuarios revisores...");
-  for (const r of REVIEWERS) {
-    await db.insert(user).values({
-      id: r.id, name: r.name, email: r.email,
-      emailVerified: true, image: null, role: "user",
-      createdAt: now, updatedAt: now,
-    }).onConflictDoNothing();
-  }
-  console.log(`✓ ${REVIEWERS.length} revisores`);
-
   // Crear profesionales
   console.log("Creando profesionales...");
   let profileCount = 0;
@@ -459,6 +578,7 @@ async function run() {
     for (const p of prof.profiles) {
       const catId = await getCatId(p.catSlug);
       const nbId = await getNbId(p.nbSlug);
+      const workCoords = await getWorkCoordsForNbSlug(p.nbSlug);
 
       // Calcular avgRating y reviewCount pre-insertado
       const totalRating = p.reviewsData.reduce((s, r) => s + r.rating, 0);
@@ -468,6 +588,7 @@ async function run() {
         userId: prof.id,
         categoryId: catId,
         neighborhoodId: nbId,
+        address: demoWorkAddress(p.localidad, p.provincia, profileCount + catId * 100),
         bio: p.bio,
         phone: p.phone,
         whatsapp: p.whatsapp,
@@ -478,6 +599,10 @@ async function run() {
         status: "approved",
         avgRating: Math.round(avgRating * 10) / 10,
         reviewCount: p.reviewsData.length,
+        workLatitude: workCoords.workLatitude,
+        workLongitude: workCoords.workLongitude,
+        geocodedAt: now,
+        geocodeSource: workCoords.geocodeSource,
         createdAt: now, updatedAt: now,
       }).returning();
 
@@ -485,10 +610,11 @@ async function run() {
 
       // Reseñas
       for (const r of p.reviewsData) {
-        const reviewer = REVIEWERS[r.authorIdx];
+        const guestName = GUEST_VECINO_NAMES[r.authorIdx % GUEST_VECINO_NAMES.length]!;
         await db.insert(reviews).values({
           oficioProfileId: profile.id,
-          authorId: reviewer.id,
+          authorId: null,
+          guestName,
           rating: r.rating,
           comment: r.comment,
           jobDescription: r.jobDescription,
@@ -505,6 +631,227 @@ async function run() {
 
     process.stdout.write(`  ✓ ${prof.name}\n`);
   }
+
+  // ─── Perfiles pendientes (demo CRM: aprobar desde /admin/perfiles-pendientes) ─
+  console.log("\nCreando perfiles pendientes de demo...");
+  const PENDING_DEMO: {
+    id: string;
+    name: string;
+    email: string;
+    catSlug: string;
+    nbSlug: string;
+    bio: string;
+    phone: string;
+    whatsapp: string;
+    yearsExperience: number;
+    localidad: string;
+    provincia: "caba";
+  }[] = [
+    {
+      id: "demo-pending-01",
+      name: "Lucas Ferreyra",
+      email: "pendiente1.demo@bocaaboca.com",
+      catSlug: "plomeria",
+      nbSlug: "recoleta",
+      bio: "Plomero con matrícula en trámite. Especializado en instalaciones nuevas y reparaciones de emergencia. Portfolio y referencias disponibles al aprobar el perfil.",
+      phone: "011 4801-2200",
+      whatsapp: "+5491199988877",
+      yearsExperience: 4,
+      localidad: "Recoleta",
+      provincia: "caba",
+    },
+    {
+      id: "demo-pending-02",
+      name: "Marina Kovács",
+      email: "pendiente2.demo@bocaaboca.com",
+      catSlug: "gasista",
+      nbSlug: "almagro",
+      bio: "Gasista matriculado (cédula en revisión). Instalaciones de artefactos, pruebas de hermeticidad y habilitaciones. Aguardando validación en el directorio.",
+      phone: "011 4900-1144",
+      whatsapp: "+5491188877665",
+      yearsExperience: 6,
+      localidad: "Almagro",
+      provincia: "caba",
+    },
+  ];
+
+  for (const pend of PENDING_DEMO) {
+    await db.insert(user).values({
+      id: pend.id,
+      name: pend.name,
+      email: pend.email,
+      emailVerified: true,
+      image: null,
+      role: "oficio",
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoNothing();
+
+    await db.insert(account).values({
+      id: `account-${pend.id}`,
+      accountId: pend.id,
+      providerId: "credential",
+      userId: pend.id,
+      password: hashedPassword,
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoNothing();
+
+    const [existingProf] = await db
+      .select({ id: oficioProfiles.id })
+      .from(oficioProfiles)
+      .where(eq(oficioProfiles.userId, pend.id))
+      .limit(1);
+    if (existingProf) {
+      process.stdout.write(`  (perfil pendiente ya existe: ${pend.name})\n`);
+      continue;
+    }
+
+    const catIdP = await getCatId(pend.catSlug);
+    const nbIdP = await getNbId(pend.nbSlug);
+    const workCoordsP = await getWorkCoordsForNbSlug(pend.nbSlug);
+    await db.insert(oficioProfiles).values({
+      userId: pend.id,
+      categoryId: catIdP,
+      neighborhoodId: nbIdP,
+      address: demoWorkAddress(pend.localidad, pend.provincia, catIdP + nbIdP),
+      bio: pend.bio,
+      phone: pend.phone,
+      whatsapp: pend.whatsapp,
+      instagram: null,
+      yearsExperience: pend.yearsExperience,
+      localidad: pend.localidad,
+      provincia: pend.provincia,
+      status: "pending",
+      avgRating: 0,
+      reviewCount: 0,
+      workLatitude: workCoordsP.workLatitude,
+      workLongitude: workCoordsP.workLongitude,
+      geocodedAt: now,
+      geocodeSource: workCoordsP.geocodeSource,
+      createdAt: now,
+      updatedAt: now,
+    });
+    process.stdout.write(`  ✓ pendiente: ${pend.name}\n`);
+  }
+
+  // ─── Bulk: 120 profesionales (15 pend. últimos 2 meses, 105 aprob. últimos 6 meses) ─
+  console.log("\nCreando 120 profesionales demo (bulk)...");
+  const BULK_CAT_SLUGS = [
+    "plomeria",
+    "electricidad",
+    "gasista",
+    "pintura",
+    "carpinteria",
+    "cerrajeria",
+    "jardineria",
+    "albanileria",
+  ] as const;
+  const BULK_NB_SLUGS = [
+    "palermo",
+    "belgrano",
+    "caballito",
+    "almagro",
+    "recoleta",
+    "villa-crespo",
+    "flores",
+    "nunez",
+  ] as const;
+  const catIdBulk = new Map<string, number>();
+  for (const s of BULK_CAT_SLUGS) {
+    catIdBulk.set(s, await getCatId(s));
+  }
+  const nbIdBulk = new Map<string, number>();
+  for (const s of BULK_NB_SLUGS) {
+    nbIdBulk.set(s, await getNbId(s));
+  }
+
+  const bulkMonthStarts = rollingSixMonthStarts(now);
+  const bulkPrevMonth = bulkMonthStarts[4]!;
+  const bulkCurrMonth = bulkMonthStarts[5]!;
+  type BulkPlanRow = { serial: number; status: "pending" | "approved"; monthStart: Date };
+  const bulkPlan: BulkPlanRow[] = [];
+  for (let i = 0; i < 7; i++) {
+    bulkPlan.push({ serial: i + 1, status: "pending", monthStart: bulkPrevMonth });
+  }
+  for (let i = 0; i < 8; i++) {
+    bulkPlan.push({ serial: 8 + i, status: "pending", monthStart: bulkCurrMonth });
+  }
+  const approvedPerMonth = [17, 17, 17, 18, 18, 18];
+  let bulkSerial = 16;
+  for (let mi = 0; mi < 6; mi++) {
+    for (let j = 0; j < approvedPerMonth[mi]!; j++) {
+      bulkPlan.push({ serial: bulkSerial, status: "approved", monthStart: bulkMonthStarts[mi]! });
+      bulkSerial++;
+    }
+  }
+
+  let bulkProfileCount = 0;
+  for (const row of bulkPlan) {
+    const id = `bulk-pro-${String(row.serial).padStart(3, "0")}`;
+    const email = `bulk-${String(row.serial).padStart(3, "0")}.demo@bocaaboca.com`;
+    const name = `Prof. demo ${row.serial}`;
+
+    const [existingU] = await db.select({ id: user.id }).from(user).where(eq(user.id, id)).limit(1);
+    if (existingU) continue;
+
+    const ms = row.monthStart;
+    const dayInMonth = 6 + (row.serial % 22);
+    const t = dateAtNoonInMonth(ms.getFullYear(), ms.getMonth(), dayInMonth);
+
+    const catSlug = BULK_CAT_SLUGS[(row.serial - 1) % BULK_CAT_SLUGS.length];
+    const nbSlug = BULK_NB_SLUGS[(row.serial - 1) % BULK_NB_SLUGS.length];
+    const categoryId = catIdBulk.get(catSlug)!;
+    const neighborhoodId = nbIdBulk.get(nbSlug)!;
+    const workCoordsBulk = await getWorkCoordsForNbSlug(nbSlug);
+
+    await db.insert(user).values({
+      id,
+      name,
+      email,
+      emailVerified: true,
+      image: null,
+      role: "oficio",
+      createdAt: t,
+      updatedAt: t,
+    });
+
+    await db.insert(account).values({
+      id: `account-${id}`,
+      accountId: id,
+      providerId: "credential",
+      userId: id,
+      password: hashedPassword,
+      createdAt: t,
+      updatedAt: t,
+    });
+
+    await db.insert(oficioProfiles).values({
+      userId: id,
+      categoryId,
+      neighborhoodId,
+      address: demoWorkAddress("CABA", "caba", row.serial * 17 + categoryId),
+      bio: `Perfil demo bulk #${row.serial}. Servicios en CABA; disponibilidad para consultas.`,
+      phone: `011 4${String(700 + (row.serial % 300)).padStart(3, "0")}-${String(1000 + row.serial).slice(-4)}`,
+      whatsapp: `+54911${String(6000000 + row.serial).padStart(8, "0")}`,
+      instagram: null,
+      yearsExperience: 3 + (row.serial % 15),
+      localidad: "CABA",
+      provincia: "caba",
+      status: row.status === "approved" ? "approved" : "pending",
+      avgRating: 0,
+      reviewCount: 0,
+      workLatitude: workCoordsBulk.workLatitude,
+      workLongitude: workCoordsBulk.workLongitude,
+      geocodedAt: t,
+      geocodeSource: workCoordsBulk.geocodeSource,
+      createdAt: t,
+      updatedAt: t,
+    });
+    bulkProfileCount++;
+  }
+  profileCount += bulkProfileCount;
+  console.log(`✓ ${bulkProfileCount} perfiles bulk (objetivo 120 si la base está limpia de ids bulk)`);
 
   // ─── Forum posts ────────────────────────────────────────────────────────────
   console.log("\nCreando posts del foro...");
@@ -618,7 +965,7 @@ async function run() {
     {
       authorIdx: 2,
       title: "¿Cómo encontrar un profesional confiable en CABA?",
-      body: `Siempre el mismo dilema... uno tarda años en encontrar un plomero, electricista o gasista de confianza y los conoce de boca en boca. Por eso creo que plataformas como esta son tan importantes. ¿Cuáles son sus trucos para encontrar buenos oficios?`,
+      body: `Siempre el mismo dilema... uno tarda años en encontrar un plomero, electricista o gasista de confianza y los conoce de boca a boca. Por eso creo que plataformas como esta son tan importantes. ¿Cuáles son sus trucos para encontrar buenos oficios?`,
       mentionedProfileId: null,
       daysAgo: 15,
     },
@@ -639,27 +986,217 @@ async function run() {
   ];
 
   let forumCount = 0;
+  const forumPostRows: { id: number; createdAt: Date }[] = [];
   for (const fp of FORUM_POSTS) {
-    const author = REVIEWERS[fp.authorIdx];
+    const guestAuthorName = GUEST_VECINO_NAMES[fp.authorIdx % GUEST_VECINO_NAMES.length]!;
     const postDate = new Date(now.getTime() - fp.daysAgo * 24 * 60 * 60 * 1000);
-    await db.insert(forumPosts).values({
-      authorId: author.id,
-      title: fp.title,
-      body: fp.body,
-      mentionedProfileId: fp.mentionedProfileId ?? null,
-      commentCount: 0,
-      createdAt: postDate,
-      updatedAt: postDate,
-    });
+    const [row] = await db
+      .insert(forumPosts)
+      .values({
+        authorId: null,
+        guestAuthorName,
+        title: fp.title,
+        body: fp.body,
+        mentionedProfileId: fp.mentionedProfileId ?? null,
+        commentCount: 0,
+        createdAt: postDate,
+        updatedAt: postDate,
+      })
+      .returning({ id: forumPosts.id, createdAt: forumPosts.createdAt });
+    if (row) {
+      forumPostRows.push({ id: row.id, createdAt: row.createdAt });
+    }
     forumCount++;
   }
   console.log(`✓ ${forumCount} posts del foro`);
 
+  // ─── Comentarios del foro (50) ─────────────────────────────────────────────
+  console.log("\nCreando comentarios del foro...");
+  const commentCountByPost = new Map<number, number>();
+  for (let i = 0; i < FORUM_COMMENT_BODIES.length; i++) {
+    const postIdx = (i * 7 + 3) % forumPostRows.length;
+    const postRow = forumPostRows[postIdx];
+    const guestAuthorName = GUEST_VECINO_NAMES[i % GUEST_VECINO_NAMES.length]!;
+    const offsetMs = (1 + (i % 47)) * 60 * 60 * 1000 + (i % 59) * 60 * 1000;
+    const commentDate = new Date(postRow.createdAt.getTime() + offsetMs);
+    await db.insert(forumComments).values({
+      postId: postRow.id,
+      authorId: null,
+      guestAuthorName,
+      body: FORUM_COMMENT_BODIES[i]!,
+      createdAt: commentDate,
+    });
+    commentCountByPost.set(postRow.id, (commentCountByPost.get(postRow.id) ?? 0) + 1);
+  }
+  const forumCommentCount = FORUM_COMMENT_BODIES.length;
+  for (const [postId, count] of commentCountByPost) {
+    await db
+      .update(forumPosts)
+      .set({ commentCount: count, updatedAt: new Date() })
+      .where(eq(forumPosts.id, postId));
+  }
+  console.log(`✓ ${forumCommentCount} comentarios del foro`);
+
+  // ─── Citas / calendario (17, demo-prof-01 … demo-prof-17) ─────────────────
+  console.log("\nCreando citas de demostración...");
+  const DEMO_APPOINTMENTS: {
+    daysFromNow: number;
+    hour: number;
+    minute: number;
+    status: "scheduled" | "completed" | "cancelled";
+    title: string;
+    clientName: string;
+    notes?: string;
+  }[] = [
+    { daysFromNow: -14, hour: 9, minute: 0, status: "completed", title: "Destape urgente cocina", clientName: "María Pérez" },
+    { daysFromNow: -10, hour: 14, minute: 30, status: "completed", title: "Cambio de tablero eléctrico", clientName: "Juan Ibarra", notes: "Factura B" },
+    { daysFromNow: -7, hour: 10, minute: 15, status: "completed", title: "Limpieza semanal", clientName: "Florencia Díaz" },
+    { daysFromNow: -5, hour: 8, minute: 45, status: "completed", title: "Reparación muro terraza", clientName: "Consorcio Av. Corrientes 1200" },
+    { daysFromNow: -3, hour: 11, minute: 0, status: "completed", title: "Revisión instalación de gas", clientName: "Lucas Ordóñez" },
+    { daysFromNow: -2, hour: 16, minute: 0, status: "completed", title: "Diseño jardín terraza", clientName: "Paula Meneses" },
+    { daysFromNow: -1, hour: 19, minute: 30, status: "completed", title: "Apertura cerradura", clientName: "Diego Ferro" },
+    { daysFromNow: 1, hour: 10, minute: 0, status: "scheduled", title: "Presupuesto pintura 3 ambientes", clientName: "Andrea López" },
+    { daysFromNow: 2, hour: 9, minute: 30, status: "scheduled", title: "Medición cocina a medida", clientName: "Ricardo Sosa" },
+    { daysFromNow: 3, hour: 15, minute: 0, status: "scheduled", title: "Instalación Philips Hue", clientName: "Natalia Vega" },
+    { daysFromNow: 5, hour: 8, minute: 0, status: "scheduled", title: "Limpieza fin de obra", clientName: "Edificio Thames 450" },
+    { daysFromNow: 7, hour: 11, minute: 30, status: "scheduled", title: "Entrevista cuidado adulto mayor", clientName: "Familia Campos" },
+    { daysFromNow: 9, hour: 13, minute: 0, status: "scheduled", title: "Mantenimiento cañerías", clientName: "Hotel boutique Palermo" },
+    { daysFromNow: 11, hour: 17, minute: 15, status: "scheduled", title: "Instalación aire acondicionado", clientName: "Martín Chávez" },
+    { daysFromNow: 4, hour: 12, minute: 0, status: "cancelled", title: "Visita técnica (reagendada)", clientName: "Cliente", notes: "Cancelado por el cliente" },
+    { daysFromNow: 6, hour: 10, minute: 45, status: "scheduled", title: "Reparación pérdida baño", clientName: "Silvina Ríos" },
+    { daysFromNow: 8, hour: 14, minute: 20, status: "completed", title: "Cambio luminarias LED", clientName: "Omar Benítez" },
+  ];
+
+  let appointmentCount = 0;
+  for (let i = 0; i < DEMO_APPOINTMENTS.length; i++) {
+    const prof = PROFESSIONALS[i];
+    const a = DEMO_APPOINTMENTS[i]!;
+    const day = new Date(now);
+    day.setDate(day.getDate() + a.daysFromNow);
+    const createdAt = new Date(now.getTime() - (4 + i) * 24 * 60 * 60 * 1000);
+    await db.insert(appointments).values({
+      userId: prof.id,
+      title: a.title,
+      clientName: a.clientName,
+      date: formatDateYMD(day),
+      time: formatTimeHM(a.hour, a.minute),
+      notes: a.notes ?? null,
+      status: a.status,
+      source: "dashboard",
+      createdAt,
+    });
+    appointmentCount++;
+  }
+  console.log(`✓ ${appointmentCount} citas`);
+
+  // ─── Historial 6 meses (estadísticas demo: Ramón Sandéz) ────────────────────
+  console.log("\nHistorial 6 meses (estadísticas demo, Ramón Sandéz)...");
+  const ramonProfileId = await findProfileId("Ramón Sandéz");
+  const ramonUserId = PROFESSIONALS[0]!.id;
+  let historyReviewN = 0;
+  let historyPostN = 0;
+  let historyAptN = 0;
+
+  if (ramonProfileId != null) {
+    const monthStarts = rollingSixMonthStarts(now);
+    for (let mi = 0; mi < monthStarts.length; mi++) {
+      const monthStart = monthStarts[mi]!;
+      const y = monthStart.getFullYear();
+      const m = monthStart.getMonth();
+      const ymLabel = `${y}-${String(m + 1).padStart(2, "0")}`;
+
+      const reviewDays = [10, 18, 26];
+      const ratings = [5, 4, 5] as const;
+      for (let j = 0; j < 3; j++) {
+        const guestName = GUEST_VECINO_NAMES[(mi * 3 + j) % GUEST_VECINO_NAMES.length]!;
+        const cd = dateAtNoonInMonth(y, m, reviewDays[j]!);
+        await db.insert(reviews).values({
+          oficioProfileId: ramonProfileId,
+          authorId: null,
+          guestName,
+          rating: ratings[j]!,
+          comment: `Demo histórico (${ymLabel}): trabajo conforme, buena comunicación.`,
+          jobDescription:
+            j === 0 ? "Reparación de pérdida" : j === 1 ? "Instalación accesorio baño" : "Mantenimiento cañerías",
+          timeTaken: "1-2 horas",
+          photos: null,
+          scorePuntualidad: ratings[j]!,
+          scoreCalidad: ratings[j]!,
+          scoreLimpieza: j === 2 ? 5 : null,
+          createdAt: cd,
+        });
+        historyReviewN++;
+      }
+
+      const postDays = [6, 22];
+      for (let k = 0; k < 2; k++) {
+        const pd = dateAtNoonInMonth(y, m, postDays[k]!);
+        const guestAuthorName = GUEST_VECINO_NAMES[(mi * 2 + k + 3) % GUEST_VECINO_NAMES.length]!;
+        await db.insert(forumPosts).values({
+          authorId: null,
+          guestAuthorName,
+          title: `Recomendación plomero (${ymLabel}) #${k + 1}`,
+          body: `En el barrio comentaron bien a Ramón Sandéz para trabajos de ${k === 0 ? "instalación" : "reparación"}. Demo histórico seed.`,
+          mentionedProfileId: ramonProfileId,
+          commentCount: 0,
+          createdAt: pd,
+          updatedAt: pd,
+        });
+        historyPostN++;
+      }
+
+      const aptDays = [11, 24];
+      const aptStatuses: ("scheduled" | "completed" | "cancelled")[] =
+        mi === 2 ? ["completed", "cancelled"] : ["completed", "scheduled"];
+      for (let k = 0; k < 2; k++) {
+        const aptDate = dateAtNoonInMonth(y, m, aptDays[k]!);
+        const dateStr = formatDateYMD(aptDate);
+        const createdAt = new Date(aptDate.getTime() - (3 + k) * 24 * 60 * 60 * 1000);
+        await db.insert(appointments).values({
+          userId: ramonUserId,
+          title: k === 0 ? "Visita técnica" : "Instalación / cierre",
+          clientName: `Cliente hist. ${ymLabel}-${k + 1}`,
+          date: dateStr,
+          time: formatTimeHM(9 + k * 2, 15 + k * 10),
+          notes: null,
+          status: aptStatuses[k]!,
+          source: "dashboard",
+          createdAt,
+        });
+        historyAptN++;
+      }
+    }
+
+    const [stats] = await db
+      .select({ avgR: avg(reviews.rating), n: count(reviews.id) })
+      .from(reviews)
+      .where(eq(reviews.oficioProfileId, ramonProfileId));
+
+    const avgVal = Math.round(Number(stats?.avgR ?? 0) * 10) / 10;
+    await db
+      .update(oficioProfiles)
+      .set({
+        avgRating: avgVal,
+        reviewCount: Number(stats?.n ?? 0),
+        updatedAt: new Date(),
+      })
+      .where(eq(oficioProfiles.id, ramonProfileId));
+  } else {
+    console.log("  (omitido: no se encontró perfil de Ramón Sandéz)");
+  }
+
+  console.log(
+    `✓ ${historyReviewN} reseñas, ${historyPostN} posts mención, ${historyAptN} citas (histórico 6 meses)`,
+  );
+  console.log(`   Estadísticas: iniciar sesión como ${PROFESSIONALS[0]!.email} (Ramón Sandéz) → /dashboard/estadisticas`);
+
   console.log(`\n✅ Seed completo:`);
   console.log(`   ${PROFESSIONALS.length} profesionales`);
   console.log(`   ${profileCount} perfiles de oficio`);
-  console.log(`   ${reviewCount} reseñas`);
-  console.log(`   ${forumCount} posts del foro`);
+  console.log(`   ${reviewCount + historyReviewN} reseñas`);
+  console.log(`   ${forumCount + historyPostN} posts del foro`);
+  console.log(`   ${forumCommentCount} comentarios del foro`);
+  console.log(`   ${appointmentCount + historyAptN} citas`);
   console.log(`   Contraseña de todos: ${PASSWORD}`);
 }
 

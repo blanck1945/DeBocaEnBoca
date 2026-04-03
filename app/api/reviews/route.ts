@@ -1,14 +1,21 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { reviews, oficioProfiles, user } from "@/db/schema";
-import { eq, avg, count, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { sendReviewVerificationEmail } from "@/lib/email";
+import { recalcProfileStatsForPublished } from "@/lib/review-stats";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  REVIEW_POST_LIMIT,
+} from "@/lib/rate-limit";
 import { randomUUID } from "crypto";
 
-export async function GET(req: NextRequest) {
-  const profileId = req.nextUrl.searchParams.get("profileId");
+export async function GET(req: Request) {
+  const profileId = new URL(req.url).searchParams.get("profileId");
   if (!profileId) return NextResponse.json({ error: "profileId requerido" }, { status: 400 });
 
   const rows = await db
@@ -23,31 +30,25 @@ export async function GET(req: NextRequest) {
     })
     .from(reviews)
     .leftJoin(user, eq(reviews.authorId, user.id))
-    .where(eq(reviews.oficioProfileId, Number(profileId)))
+    .where(
+      and(eq(reviews.oficioProfileId, Number(profileId)), eq(reviews.status, "published"))
+    )
     .orderBy(desc(reviews.createdAt));
 
   return NextResponse.json(rows);
 }
 
-async function recalcProfileStats(oficioProfileId: number, now: Date) {
-  const [stats] = await db
-    .select({ avg: avg(reviews.rating), count: count(reviews.id) })
-    .from(reviews)
-    .where(eq(reviews.oficioProfileId, oficioProfileId));
-
-  await db
-    .update(oficioProfiles)
-    .set({
-      avgRating: Number(stats.avg ?? 0),
-      reviewCount: Number(stats.count ?? 0),
-      updatedAt: now,
-    })
-    .where(eq(oficioProfiles.id, oficioProfileId));
-}
-
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
+
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(
+    `post-review:${ip}:${userId ?? "anon"}`,
+    REVIEW_POST_LIMIT.max,
+    REVIEW_POST_LIMIT.windowMs
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json();
   const {
@@ -116,7 +117,7 @@ export async function POST(req: NextRequest) {
 
   // Update profile stats only for immediately published reviews
   if (status === "published") {
-    await recalcProfileStats(oficioProfileId, now);
+    await recalcProfileStatsForPublished(oficioProfileId, now);
   }
 
   // Send verification email for guests

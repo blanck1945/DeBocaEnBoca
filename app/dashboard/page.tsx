@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import Link from "next/link";
-import { auth } from "@/lib/auth";
+import { getDashboardContext } from "@/lib/dashboard-data";
 import { db } from "@/db";
 import { oficioProfiles, oficioCategories, neighborhoods } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -16,24 +15,30 @@ function Stars({ value }: { value: number | null }) {
 }
 
 export default async function DashboardPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
+  const ctx = await getDashboardContext();
+  if (!ctx) redirect("/login");
 
-  const [profile] = await db
-    .select({
-      id: oficioProfiles.id,
-      status: oficioProfiles.status,
-      avgRating: oficioProfiles.avgRating,
-      reviewCount: oficioProfiles.reviewCount,
-      categoryName: oficioCategories.name,
-      categoryIcon: oficioCategories.icon,
-      neighborhoodName: neighborhoods.name,
-      createdAt: oficioProfiles.createdAt,
-    })
-    .from(oficioProfiles)
-    .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
-    .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
-    .where(eq(oficioProfiles.userId, session.user.id));
+  const { session } = ctx;
+
+  const profile = ctx.profile
+    ? (
+        await db
+          .select({
+            id: oficioProfiles.id,
+            status: oficioProfiles.status,
+            avgRating: oficioProfiles.avgRating,
+            reviewCount: oficioProfiles.reviewCount,
+            categoryName: oficioCategories.name,
+            categoryIcon: oficioCategories.icon,
+            neighborhoodName: neighborhoods.name,
+            createdAt: oficioProfiles.createdAt,
+          })
+          .from(oficioProfiles)
+          .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
+          .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
+          .where(eq(oficioProfiles.id, ctx.profile.id))
+      )[0]
+    : undefined;
 
   const userName = session.user.name;
 
@@ -166,6 +171,7 @@ export default async function DashboardPage() {
       {profile && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "0.75rem" }}>
           {[
+            { href: "/dashboard/estadisticas", icon: "📊", label: "Estadísticas" },
             { href: "/dashboard/resenas", icon: "⭐", label: "Ver reseñas" },
             { href: "/dashboard/menciones", icon: "💬", label: "Menciones en el foro" },
             { href: "/dashboard/calendario", icon: "📅", label: "Mi calendario" },

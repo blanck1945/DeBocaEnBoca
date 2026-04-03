@@ -18,5 +18,5 @@ export const auth = betterAuth({
     enabled: true,
   },
   plugins: [bearer()],
-  trustedOrigins: ["debocaenboca://", "exp://"],
+  trustedOrigins: ["debocaaboca://", "debocaenboca://", "exp://"],
 });

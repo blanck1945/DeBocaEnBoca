@@ -1,10 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { forumPosts, oficioProfiles, user } from "@/db/schema";
-import { desc, eq, like, or } from "drizzle-orm";
+import { desc, eq, like, or, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  FORUM_POST_LIMIT,
+} from "@/lib/rate-limit";
 
 export async function GET() {
   const posts = await db
@@ -14,8 +20,9 @@ export async function GET() {
       body: forumPosts.body,
       commentCount: forumPosts.commentCount,
       createdAt: forumPosts.createdAt,
-      authorName: user.name,
+      authorName: sql<string | null>`coalesce(${user.name}, ${forumPosts.guestAuthorName})`,
       authorImage: user.image,
+      guestAuthorName: forumPosts.guestAuthorName,
     })
     .from(forumPosts)
     .leftJoin(user, eq(forumPosts.authorId, user.id))
@@ -80,9 +87,17 @@ async function detectMentionedProfile(text: string): Promise<number | null> {
   }
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
+
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(
+    `forum-post:${ip}:${userId ?? "anon"}`,
+    FORUM_POST_LIMIT.max,
+    FORUM_POST_LIMIT.windowMs
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json();
   const { title, content, mentionedProfileId: explicitProfileId, guestAuthorName } = body;

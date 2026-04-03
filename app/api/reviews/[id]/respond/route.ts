@@ -1,12 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { reviews, oficioProfiles } from "@/db/schema";
+import { reviews, oficioProfiles, user } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import { sendProfessionalReplyNotificationEmail } from "@/lib/email";
+import { shouldSendEmailOnProfessionalReply } from "@/lib/notification-send";
 
 export async function POST(
-  req: NextRequest,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -16,7 +18,7 @@ export async function POST(
   }
 
   const { id } = await params;
-  const reviewId = parseInt(id);
+  const reviewId = parseInt(id, 10);
   const { response } = await req.json();
 
   if (!response?.trim()) {
@@ -52,6 +54,45 @@ export async function POST(
     })
     .where(eq(reviews.id, reviewId))
     .returning();
+
+  const [full] = await db
+    .select({
+      authorId: reviews.authorId,
+      verificationEmail: reviews.verificationEmail,
+      oficioProfileId: reviews.oficioProfileId,
+    })
+    .from(reviews)
+    .where(eq(reviews.id, reviewId))
+    .limit(1);
+
+  const [proRow] = await db
+    .select({ name: user.name })
+    .from(oficioProfiles)
+    .leftJoin(user, eq(oficioProfiles.userId, user.id))
+    .where(eq(oficioProfiles.id, review.oficioProfileId))
+    .limit(1);
+
+  const professionalName = proRow?.name?.trim() || "El profesional";
+  const profileId = full?.oficioProfileId ?? review.oficioProfileId;
+
+  void (async () => {
+    try {
+      if (full?.authorId) {
+        const ok = await shouldSendEmailOnProfessionalReply(full.authorId);
+        if (!ok) return;
+        const [u] = await db.select({ email: user.email }).from(user).where(eq(user.id, full.authorId)).limit(1);
+        const to = u?.email?.trim();
+        if (!to) return;
+        await sendProfessionalReplyNotificationEmail({ to, professionalName, profileId });
+      } else {
+        const to = full?.verificationEmail?.trim();
+        if (!to) return;
+        await sendProfessionalReplyNotificationEmail({ to, professionalName, profileId });
+      }
+    } catch {
+      /* no bloquear respuesta */
+    }
+  })();
 
   return NextResponse.json(updated);
 }

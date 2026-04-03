@@ -81,3 +81,202 @@ body {
   border-color: var(--blue-300) !important;
   box-shadow: 0 4px 16px rgba(30, 64, 175, 0.1) !important;
 }
+
+/* Admin CRM: encabezado actividad + selector */
+.admin-activity-header {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 720px) {
+  .admin-activity-header {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* KPIs: una fila de 5 en pantallas anchas */
+.admin-kpi-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+@media (min-width: 1024px) {
+  .admin-kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Bloque Informe: cabecera + informe detallado por período */
+.admin-activity-informe-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+}
+
+/* Gráficos de actividad: solo Recharts */
+.admin-activity-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+}
+
+/* Separación respecto al bloque Informe cuando ambos están visibles */
+.admin-activity-informe-wrap + .admin-activity-charts {
+  margin-top: 1.5rem;
+}
+
+.admin-activity-detail-bars {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 641px) {
+  .admin-activity-detail-bars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-activity-detail-bars {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .admin-activity-detail-bars {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.admin-activity-recharts {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  width: 100%;
+}
+
+@media (min-width: 1100px) {
+  .admin-activity-recharts {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .admin-activity-recharts-pie h3 {
+    text-align: left !important;
+  }
+}
+
+/* Usuarios por rol + perfiles por estado */
+.admin-breakdown-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .admin-breakdown-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Toolbar icon toggles: Actividad (informe / gráficos) */
+.admin-activity-toolbar .admin-activity-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--gray-200);
+  background: #fff;
+  color: var(--gray-700);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.admin-activity-toolbar .admin-activity-icon-btn:hover {
+  border-color: var(--blue-200);
+  color: var(--blue-800);
+}
+
+.admin-activity-toolbar .admin-activity-icon-btn:focus-visible {
+  outline: 2px solid var(--blue-500);
+  outline-offset: 2px;
+}
+
+.admin-activity-toolbar .admin-activity-icon-btn[aria-pressed="true"] {
+  background: var(--blue-50);
+  border-color: var(--blue-200);
+  color: var(--blue-800);
+}
+
+@media (max-width: 480px) {
+  .admin-activity-icon-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .admin-activity-toolbar .admin-activity-icon-btn {
+    padding: 0.45rem;
+  }
+}
+
+.admin-pro-row:hover {
+  border-color: var(--blue-200) !important;
+  background: #fff !important;
+  box-shadow: 0 2px 8px rgba(30, 64, 175, 0.08);
+}
+
+/* Tabla variación WoW / MoM / YoY (admin) */
+.admin-delta-pos {
+  color: #059669;
+  font-weight: 600;
+}
+
+.admin-delta-neg {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.admin-delta-flat {
+  color: var(--gray-600);
+  font-weight: 600;
+}
+
+.admin-delta-neutral {
+  color: var(--gray-500);
+  font-weight: 500;
+}
+
+/* Tooltips del mapa en /buscar (Leaflet) */
+.leaflet-tooltip.buscar-map-pin-tooltip {
+  max-width: min(360px, calc(100vw - 2rem));
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--gray-200);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  background: #fff;
+  color: var(--gray-800);
+  white-space: normal;
+}

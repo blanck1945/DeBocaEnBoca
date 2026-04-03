@@ -1,20 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-
-const TOP_BARRIOS = [
-  "Palermo",
-  "Belgrano",
-  "Caballito",
-  "Almagro",
-  "Recoleta",
-  "San Telmo",
-  "Villa Crespo",
-  "Balvanera",
-  "Boedo",
-  "Flores",
-];
+import { useState, useEffect } from "react";
 
 const CATEGORIES = [
   { label: "Plomería", slug: "plomeria" },
@@ -27,19 +14,34 @@ const CATEGORIES = [
   { label: "Jardinería", slug: "jardineria" },
   { label: "Mudanzas", slug: "mudanzas" },
   { label: "Albañilería", slug: "albanileria" },
+  { label: "Herrería", slug: "herreria" },
+  { label: "Vidriería", slug: "vidrieria" },
+  { label: "Techista", slug: "techista" },
 ];
+
+type NbRow = { id: number; name: string; slug: string; jurisdiction: "caba" | "pba" };
 
 export default function SearchForm() {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [barrio, setBarrio] = useState("");
+  const [zonas, setZonas] = useState<NbRow[]>([]);
+
+  useEffect(() => {
+    fetch("/api/neighborhoods")
+      .then((r) => r.json())
+      .then((data: NbRow[]) => {
+        if (Array.isArray(data)) setZonas(data);
+      })
+      .catch(() => {});
+  }, []);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
-    if (category) params.set("categoria", category);
+    if (category) params.set("categorias", category);
     if (barrio) params.set("barrio", barrio);
     router.push("/buscar?" + params.toString());
   }
@@ -58,6 +60,9 @@ export default function SearchForm() {
     width: "100%",
   };
 
+  const caba = zonas.filter((z) => z.jurisdiction === "caba");
+  const pba = zonas.filter((z) => z.jurisdiction === "pba");
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -69,7 +74,6 @@ export default function SearchForm() {
         maxWidth: 860,
       }}
     >
-      {/* Text query */}
       <input
         type="text"
         placeholder="¿Qué necesitás? (ej: plomero urgente)"
@@ -86,7 +90,6 @@ export default function SearchForm() {
         }}
       />
 
-      {/* Category */}
       <select
         value={category}
         onChange={(e) => setCategory(e.target.value)}
@@ -108,11 +111,10 @@ export default function SearchForm() {
         ))}
       </select>
 
-      {/* Barrio */}
       <select
         value={barrio}
         onChange={(e) => setBarrio(e.target.value)}
-        style={{ ...inputBase, width: 170, cursor: "pointer" }}
+        style={{ ...inputBase, width: 200, cursor: "pointer" }}
         onFocus={(e) => {
           e.currentTarget.style.border = "1.5px solid rgba(255,255,255,0.6)";
           e.currentTarget.style.background = "rgba(255,255,255,0.18)";
@@ -122,16 +124,27 @@ export default function SearchForm() {
           e.currentTarget.style.background = "rgba(255,255,255,0.12)";
         }}
       >
-        <option value="" style={{ background: "#1e3a8a", color: "#fff" }}>Todos los barrios</option>
-        {TOP_BARRIOS.map((b) => (
-          <option key={b} value={b.toLowerCase().replace(/ /g, "-")} style={{ background: "#1e3a8a", color: "#fff" }}>
-            {b}
-          </option>
-        ))}
-        <option value="ver-todos" style={{ background: "#1e3a8a", color: "#fff" }}>Ver todos →</option>
+        <option value="" style={{ background: "#1e3a8a", color: "#fff" }}>Todas las zonas</option>
+        {caba.length > 0 && (
+          <optgroup label="CABA" style={{ background: "#1e3a8a", color: "#fff" }}>
+            {caba.map((z) => (
+              <option key={z.slug} value={z.slug} style={{ background: "#1e3a8a", color: "#fff" }}>
+                {z.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {pba.length > 0 && (
+          <optgroup label="Provincia BA" style={{ background: "#1e3a8a", color: "#fff" }}>
+            {pba.map((z) => (
+              <option key={z.slug} value={z.slug} style={{ background: "#1e3a8a", color: "#fff" }}>
+                {z.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
 
-      {/* Submit */}
       <button
         type="submit"
         style={{

@@ -1,15 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 type Cita = {
   id: number;
   title: string;
   clientName: string | null;
+  clientPhone?: string | null;
   date: string;
   time: string;
   notes: string | null;
   status: string;
+  source?: string;
 };
 
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
@@ -19,10 +22,10 @@ function pad(n: number) { return String(n).padStart(2, "0"); }
 function toDateStr(y: number, m: number, d: number) { return `${y}-${pad(m + 1)}-${pad(d)}`; }
 
 export default function CalendarioPage() {
+  const queryClient = useQueryClient();
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth());
-  const [citas, setCitas] = useState<Cita[]>([]);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ title: "", clientName: "", time: "09:00", notes: "" });
@@ -30,12 +33,15 @@ export default function CalendarioPage() {
 
   const mesStr = `${year}-${pad(month + 1)}`;
 
-  useEffect(() => {
-    fetch(`/api/citas?mes=${mesStr}`, { credentials: "include" })
-      .then((r) => r.json())
-      .then(setCitas)
-      .catch(() => {});
-  }, [mesStr]);
+  const { data: citas = [], isPending, isFetching } = useQuery({
+    queryKey: ["citas", mesStr],
+    queryFn: async () => {
+      const r = await fetch(`/api/citas?mes=${mesStr}`, { credentials: "include" });
+      if (!r.ok) throw new Error("No se pudieron cargar las citas");
+      return r.json() as Promise<Cita[]>;
+    },
+    placeholderData: keepPreviousData,
+  });
 
   const firstDay = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -67,8 +73,8 @@ export default function CalendarioPage() {
       body: JSON.stringify({ ...form, date: selectedDay }),
     });
     if (res.ok) {
-      const nueva = await res.json();
-      setCitas((prev) => [...prev, nueva]);
+      await res.json();
+      await queryClient.invalidateQueries({ queryKey: ["citas", mesStr] });
       setForm({ title: "", clientName: "", time: "09:00", notes: "" });
       setShowModal(false);
     }
@@ -83,7 +89,7 @@ export default function CalendarioPage() {
       body: JSON.stringify({ id, status }),
     });
     if (res.ok) {
-      setCitas((prev) => prev.map((c) => c.id === id ? { ...c, status } : c));
+      await queryClient.invalidateQueries({ queryKey: ["citas", mesStr] });
     }
   }
 
@@ -102,11 +108,20 @@ export default function CalendarioPage() {
         {/* Header mes */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
           <button onClick={prevMonth} style={{ background: "none", border: "none", fontSize: "1.25rem", cursor: "pointer", color: "var(--gray-500)", padding: "0.25rem 0.5rem" }}>‹</button>
-          <p style={{ fontFamily: "'Fraunces', Georgia, serif", fontWeight: 700, fontSize: "1.125rem", color: "var(--blue-950)" }}>
-            {MESES[month]} {year}
-          </p>
+          <div style={{ textAlign: "center" }}>
+            <p style={{ fontFamily: "'Fraunces', Georgia, serif", fontWeight: 700, fontSize: "1.125rem", color: "var(--blue-950)", margin: 0 }}>
+              {MESES[month]} {year}
+            </p>
+            {isFetching && (
+              <p style={{ fontSize: "0.75rem", color: "var(--gray-400)", margin: "0.25rem 0 0 0" }}>Actualizando…</p>
+            )}
+          </div>
           <button onClick={nextMonth} style={{ background: "none", border: "none", fontSize: "1.25rem", cursor: "pointer", color: "var(--gray-500)", padding: "0.25rem 0.5rem" }}>›</button>
         </div>
+
+        {isPending && citas.length === 0 && (
+          <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)", marginBottom: "1rem", textAlign: "center" }}>Cargando citas…</p>
+        )}
 
         {/* Días de semana */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "0.25rem", marginBottom: "0.5rem" }}>
@@ -186,6 +201,14 @@ export default function CalendarioPage() {
                       <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--blue-600)" }}>{c.time}</span>
                     </div>
                     {c.clientName && <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)" }}>👤 {c.clientName}</p>}
+                    {c.clientPhone && (
+                      <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)" }}>📱 {c.clientPhone}</p>
+                    )}
+                    {c.source === "whatsapp" && (
+                      <p style={{ fontSize: "0.75rem", color: "var(--blue-700)", fontWeight: 600, marginTop: "0.15rem" }}>
+                        Origen: WhatsApp
+                      </p>
+                    )}
                     {c.notes && <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)", marginTop: "0.25rem" }}>{c.notes}</p>}
                     <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.625rem" }}>
                       {c.status === "scheduled" && (

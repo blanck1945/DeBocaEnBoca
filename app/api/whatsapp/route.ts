@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { processWhatsAppMessage } from "@/lib/whatsapp-ai";
 import { sendWhatsAppMessage } from "@/lib/whatsapp-client";
 
@@ -6,8 +6,8 @@ import { sendWhatsAppMessage } from "@/lib/whatsapp-client";
 const processedMessageIds = new Set<string>();
 
 // ─── GET — Verificación del webhook de Meta ───────────────────────────────────
-export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 }
 
 // ─── POST — Mensajes entrantes de WhatsApp ────────────────────────────────────
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   let body: WhatsAppPayload;
 
   try {

@@ -2,10 +2,23 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { db } from "@/db";
-import { oficioProfiles, oficioCategories, neighborhoods, user, reviews, forumPosts } from "@/db/schema";
-import { eq, desc, and, isNotNull, like, or } from "drizzle-orm";
+import {
+  oficioProfiles,
+  oficioCategories,
+  neighborhoods,
+  user,
+  reviews,
+  forumPosts,
+  reviewMediationCases,
+  userFavoriteProfiles,
+} from "@/db/schema";
+import { eq, desc, and, isNotNull, like, or, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
+import { getAdminContext } from "@/lib/admin-auth";
+import { isReviewMediationEnabled } from "@/lib/review-mediation";
 import ReviewResponseForm from "@/app/components/ReviewResponseForm";
+import ReviewMediationButton from "@/app/components/ReviewMediationButton";
+import FavoriteProfileButton from "@/app/components/FavoriteProfileButton";
 
 function Stars({ value, size = "1.25rem" }: { value: number | null; size?: string }) {
   const n = Math.round(value ?? 0);
@@ -37,6 +50,7 @@ export default async function OficioPage({
   searchParams: Promise<{ reviewConfirmed?: string; reviewPending?: string }>;
 }) {
   const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const adminCtx = await getAdminContext();
   const { id } = await params;
   const { reviewConfirmed, reviewPending } = await searchParams;
   const profileId = parseInt(id);
@@ -70,10 +84,26 @@ export default async function OficioPage({
     .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
     .where(eq(oficioProfiles.id, profileId));
 
-  if (!profile || profile.status !== "approved") notFound();
+  if (!profile) notFound();
+  if (profile.status !== "approved" && !adminCtx) notFound();
 
   // Check if the logged-in user owns this profile (to show respond buttons)
   const isProfileOwner = !!(session && profile.userId && session.user.id === profile.userId);
+
+  let isFavorite = false;
+  if (session?.user?.id && !isProfileOwner && profile.status === "approved") {
+    const [fav] = await db
+      .select({ id: userFavoriteProfiles.oficioProfileId })
+      .from(userFavoriteProfiles)
+      .where(
+        and(
+          eq(userFavoriteProfiles.userId, session.user.id),
+          eq(userFavoriteProfiles.oficioProfileId, profileId),
+        ),
+      )
+      .limit(1);
+    isFavorite = !!fav;
+  }
 
   const [allReviews, rawTrabajos, menciones] = await Promise.all([
     // Reviews completas (solo publicadas)
@@ -122,6 +152,22 @@ export default async function OficioPage({
       : Promise.resolve([]),
   ]);
 
+  const mediationEnabled = isReviewMediationEnabled();
+  let openMediationReviewIds = new Set<number>();
+  if (mediationEnabled && isProfileOwner && allReviews.length > 0) {
+    const reviewIds = allReviews.map((r) => r.id);
+    const openCases = await db
+      .select({ reviewId: reviewMediationCases.reviewId })
+      .from(reviewMediationCases)
+      .where(
+        and(
+          inArray(reviewMediationCases.reviewId, reviewIds),
+          inArray(reviewMediationCases.status, ["open", "awaiting_admin"]),
+        ),
+      );
+    openMediationReviewIds = new Set(openCases.map((c) => c.reviewId));
+  }
+
   // Deduplicar menciones (FK + LIKE pueden traer el mismo post)
   const seenPostIds = new Set<number>();
   const mencionesUniq = menciones.filter((m) => !seenPostIds.has(m.id) && seenPostIds.add(m.id));
@@ -166,6 +212,24 @@ export default async function OficioPage({
             </p>
           </div>
         )}
+        {adminCtx && profile.status !== "approved" && (
+          <div
+            style={{
+              padding: "0.875rem 1.25rem",
+              background: "#eff6ff",
+              border: "1.5px solid var(--blue-200)",
+              borderRadius: 10,
+              marginBottom: "1.25rem",
+              fontSize: "0.9375rem",
+              color: "var(--blue-950)",
+            }}
+          >
+            <strong>Vista previa (admin):</strong> este perfil aún no está aprobado y no aparece en búsquedas públicas.{" "}
+            <Link href="/admin/perfiles-pendientes" style={{ color: "var(--blue-600)", fontWeight: 600 }}>
+              Revisar en CRM
+            </Link>
+          </div>
+        )}
 
         {/* ── HEADER ───────────────────────────────────────────── */}
         <div
@@ -201,17 +265,26 @@ export default async function OficioPage({
 
             {/* Info principal */}
             <div style={{ flex: 1, minWidth: 200 }}>
-              <h1
-                style={{
-                  fontFamily: "'Fraunces', Georgia, serif",
-                  fontWeight: 700,
-                  fontSize: "1.875rem",
-                  color: "var(--blue-950)",
-                  marginBottom: "0.25rem",
-                }}
-              >
-                {profile.userName}
-              </h1>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.25rem" }}>
+                <h1
+                  style={{
+                    fontFamily: "'Fraunces', Georgia, serif",
+                    fontWeight: 700,
+                    fontSize: "1.875rem",
+                    color: "var(--blue-950)",
+                    margin: 0,
+                  }}
+                >
+                  {profile.userName}
+                </h1>
+                {!isProfileOwner && profile.status === "approved" && (
+                  <FavoriteProfileButton
+                    profileId={profileId}
+                    initialFavorite={isFavorite}
+                    serverLoggedIn={!!session?.user}
+                  />
+                )}
+              </div>
               <p style={{ fontSize: "1rem", color: "var(--blue-600)", fontWeight: 600, marginBottom: "0.375rem" }}>
                 {profile.categoryIcon} {profile.categoryName}
               </p>
@@ -484,6 +557,9 @@ export default async function OficioPage({
                         {/* Respond button — only for profile owner, only if no response yet */}
                         {isProfileOwner && !r.professionalResponse && (
                           <ReviewResponseForm reviewId={r.id} />
+                        )}
+                        {isProfileOwner && mediationEnabled && (
+                          <ReviewMediationButton reviewId={r.id} hasOpenCase={openMediationReviewIds.has(r.id)} />
                         )}
                       </div>
                     );

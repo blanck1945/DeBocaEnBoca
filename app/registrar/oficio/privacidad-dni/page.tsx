@@ -48,7 +48,7 @@ export default function PrivacidadDniPage() {
             {
               icon: "✅",
               title: "Solo verificamos tu identidad",
-              body: "Las fotos del DNI las usa únicamente el equipo de De Boca en Boca para confirmar que la persona detrás del perfil existe. Nada más.",
+              body: "Las fotos del DNI las usa únicamente el equipo de Boca a Boca para confirmar que la persona detrás del perfil existe. Nada más.",
             },
             {
               icon: "🔒",

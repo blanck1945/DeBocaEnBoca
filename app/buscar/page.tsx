@@ -1,18 +1,42 @@
-import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import Link from "next/link";
+import { Suspense } from "react";
+import { headers } from "next/headers";
 import { db } from "@/db";
-import { oficioProfiles, oficioCategories, neighborhoods, user } from "@/db/schema";
-import { eq, and, like, or, gte, desc, inArray } from "drizzle-orm";
+import {
+  communityProfessionalSuggestions,
+  userFavoriteProfiles,
+  oficioCategories,
+  neighborhoods,
+} from "@/db/schema";
+import { eq, desc, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import SearchInput from "@/app/components/SearchInput";
 import CategoryPills from "@/app/components/CategoryPills";
+import {
+  queryBuscarResults,
+  buscarParamsRecord,
+  selectedNeighborhoodSlugs,
+  parseBuscarPagination,
+  type BuscarSearchParams,
+} from "@/lib/buscar-query";
+import { BuscarCompareProvider } from "./BuscarCompareContext";
+import BuscarFilterLink from "./BuscarFilterLink";
+import { approximateNeighborhoodCentroid } from "@/lib/neighborhood-geo";
+import BuscarCompareBar from "./BuscarCompareBar";
+import BuscarResultCard from "./BuscarResultCard";
+import BuscarBarrioPicker from "./BuscarBarrioPicker";
+import BuscarMapaClient from "./BuscarMapaClient";
+import BuscarPaginationBar from "./BuscarPaginationBar";
+import BuscarCercaModal from "./BuscarCercaModal";
+import type { MarkerPoint } from "./BuscarMapa";
 
-interface SearchParams {
-  q?: string;
-  categorias?: string;
-  barrio?: string;
-  minRating?: string;
+interface SearchParams extends BuscarSearchParams {
+  compare?: string;
+  nearLat?: string;
+  nearLng?: string;
+  radiusKm?: string;
+  page?: string;
+  per?: string;
 }
 
 const ALL_CATEGORIES = [
@@ -26,83 +50,36 @@ const ALL_CATEGORIES = [
   { label: "Jardinería", slug: "jardineria", icon: "🌿" },
   { label: "Mudanzas", slug: "mudanzas", icon: "📦" },
   { label: "Albañilería", slug: "albanileria", icon: "🧱" },
+  { label: "Herrería", slug: "herreria", icon: "⚙️" },
+  { label: "Vidriería", slug: "vidrieria", icon: "🪟" },
+  { label: "Techista", slug: "techista", icon: "🔨" },
 ];
 
-function Stars({ value }: { value: number | null }) {
-  const n = Math.round(value ?? 0);
-  return (
-    <span style={{ color: "var(--amber-500)", fontSize: "0.875rem" }}>
-      {"★".repeat(n)}{"☆".repeat(5 - n)}
-    </span>
-  );
-}
-
-async function getResults(params: SearchParams) {
-  const conditions: ReturnType<typeof eq>[] = [eq(oficioProfiles.status, "approved")];
-
-  const categorySlugs = params.categorias?.split(",").filter(Boolean) ?? [];
-
-  if (categorySlugs.length === 1) {
-    const cat = await db.query.oficioCategories.findFirst({
-      where: eq(oficioCategories.slug, categorySlugs[0]),
-    });
-    if (cat) conditions.push(eq(oficioProfiles.categoryId, cat.id) as ReturnType<typeof eq>);
-  } else if (categorySlugs.length > 1) {
-    const cats = await db
-      .select({ id: oficioCategories.id })
-      .from(oficioCategories)
-      .where(inArray(oficioCategories.slug, categorySlugs));
-    const ids = cats.map((c) => c.id);
-    if (ids.length) conditions.push(inArray(oficioProfiles.categoryId, ids) as unknown as ReturnType<typeof eq>);
-  }
-
-  if (params.barrio) {
-    const nb = await db.query.neighborhoods.findFirst({
-      where: eq(neighborhoods.slug, params.barrio),
-    });
-    if (nb) conditions.push(eq(oficioProfiles.neighborhoodId, nb.id) as ReturnType<typeof eq>);
-  }
-
-  const qFilter = params.q
-    ? or(
-        like(user.name, `%${params.q}%`),
-        like(oficioProfiles.bio, `%${params.q}%`),
-      )
-    : undefined;
-
-  if (params.minRating) {
-    const min = parseFloat(params.minRating);
-    if (!isNaN(min)) {
-      conditions.push(gte(oficioProfiles.avgRating, min) as ReturnType<typeof eq>);
-    }
-  }
-
+async function getCommunityRecommendations() {
   return db
     .select({
-      id: oficioProfiles.id,
-      bio: oficioProfiles.bio,
-      whatsapp: oficioProfiles.whatsapp,
-      phone: oficioProfiles.phone,
-      yearsExperience: oficioProfiles.yearsExperience,
-      avgRating: oficioProfiles.avgRating,
-      reviewCount: oficioProfiles.reviewCount,
-      userName: user.name,
-      userImage: user.image,
+      id: communityProfessionalSuggestions.id,
+      professionalName: communityProfessionalSuggestions.professionalName,
+      status: communityProfessionalSuggestions.status,
+      createdAt: communityProfessionalSuggestions.createdAt,
       categoryName: oficioCategories.name,
-      categorySlug: oficioCategories.slug,
       categoryIcon: oficioCategories.icon,
       neighborhoodName: neighborhoods.name,
     })
-    .from(oficioProfiles)
-    .leftJoin(user, eq(oficioProfiles.userId, user.id))
-    .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
-    .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
-    .where(qFilter ? and(...conditions, qFilter) : and(...conditions))
-    .orderBy(desc(oficioProfiles.avgRating));
+    .from(communityProfessionalSuggestions)
+    .leftJoin(oficioCategories, eq(communityProfessionalSuggestions.categoryId, oficioCategories.id))
+    .leftJoin(neighborhoods, eq(communityProfessionalSuggestions.neighborhoodId, neighborhoods.id))
+    .where(inArray(communityProfessionalSuggestions.status, ["pending", "emailed"]))
+    .orderBy(desc(communityProfessionalSuggestions.createdAt))
+    .limit(48);
 }
 
-async function getAllNeighborhoods() {
-  return db.query.neighborhoods.findMany({ orderBy: (n, { asc }) => [asc(n.name)] });
+async function getFavoriteSet(userId: string): Promise<Set<number>> {
+  const rows = await db
+    .select({ id: userFavoriteProfiles.oficioProfileId })
+    .from(userFavoriteProfiles)
+    .where(eq(userFavoriteProfiles.userId, userId));
+  return new Set(rows.map((r) => r.id));
 }
 
 export default async function BuscarPage({
@@ -110,39 +87,87 @@ export default async function BuscarPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
-
   const params = await searchParams;
-  const [results, allNeighborhoods] = await Promise.all([
-    getResults(params),
-    getAllNeighborhoods(),
+  const session = await auth.api.getSession({ headers: await headers() }).catch(() => null);
+  const userId = session?.user?.id ?? null;
+
+  const [allResults, allNeighborhoods, communityRecs, favoriteSet] = await Promise.all([
+    queryBuscarResults(params),
+    db.query.neighborhoods.findMany({
+      orderBy: (n, { asc }) => [asc(n.jurisdiction), asc(n.name)],
+    }),
+    getCommunityRecommendations(),
+    userId ? getFavoriteSet(userId) : Promise.resolve(new Set<number>()),
   ]);
+
+  const flat = buscarParamsRecord(params);
+  const total = allResults.length;
+  const { page, perPage, pagedStart, pagedEnd } = parseBuscarPagination(params, total);
+  const maxPage = Math.max(1, Math.ceil(total / perPage) || 1);
+  const pagedResults = allResults.slice((page - 1) * perPage, page * perPage);
+
+  const searchBase: Record<string, string | undefined> = { ...flat };
+  delete searchBase.q;
+
+  const selectedNb = selectedNeighborhoodSlugs(params);
+  const zoneDisplayNames = selectedNb.map(
+    (slug) => allNeighborhoods.find((n) => n.slug === slug)?.name ?? slug.replace(/-/g, " "),
+  );
+  const zoneSnippet = selectedNb.length === 0 ? null : zoneDisplayNames.join(" · ");
+
+  const compareParam =
+    typeof params.compare === "string"
+      ? params.compare
+      : Array.isArray(params.compare)
+        ? params.compare[0]
+        : undefined;
+
+  const nbListForPicker = allNeighborhoods.map((n) => ({
+    slug: n.slug,
+    name: n.name,
+    jurisdiction: n.jurisdiction,
+  }));
+
+  const mapMarkers: MarkerPoint[] = [];
+  for (const r of allResults) {
+    let lat = r.workLatitude ?? r.nbLat;
+    let lng = r.workLongitude ?? r.nbLng;
+    if (lat == null || lng == null) {
+      if (r.neighborhoodSlug) {
+        const j = r.neighborhoodJurisdiction ?? "caba";
+        const c = approximateNeighborhoodCentroid(r.neighborhoodSlug, j);
+        lat = c.latitude;
+        lng = c.longitude;
+      } else {
+        continue;
+      }
+    }
+    mapMarkers.push({
+      id: r.id,
+      lat,
+      lng,
+      title: r.userName ?? "Profesional",
+      bio: r.bio,
+      categoryName: r.categoryName,
+      categoryIcon: r.categoryIcon,
+      neighborhoodName: r.neighborhoodName,
+      avgRating: r.avgRating,
+      reviewCount: r.reviewCount,
+    });
+  }
 
   const activeCategorias = params.categorias?.split(",").filter(Boolean) ?? [];
   const activeCategories = ALL_CATEGORIES.filter((c) => activeCategorias.includes(c.slug));
 
   return (
-    <div style={{ minHeight: "80vh" }}>
-      {/* Filters header */}
+    <BuscarCompareProvider initialCompare={compareParam}>
+    <div style={{ minHeight: "80vh", paddingBottom: "4rem" }}>
       <div style={{ background: "var(--blue-950)", padding: "1.5rem" }}>
         <div style={{ maxWidth: 1200, margin: "0 auto" }}>
-          {/* Search by name */}
           <div style={{ marginBottom: "1rem" }}>
-            <SearchInput
-              defaultValue={params.q}
-              categorias={params.categorias}
-              barrio={params.barrio}
-              minRating={params.minRating}
-            />
+            <SearchInput defaultValue={params.q} baseParams={searchBase} />
           </div>
-
-          {/* Category pills — multi-select */}
-          <CategoryPills
-            activeCategorias={activeCategorias}
-            barrio={params.barrio}
-            q={params.q}
-            minRating={params.minRating}
-          />
+          <CategoryPills activeCategorias={activeCategorias} baseParams={searchBase} />
         </div>
       </div>
 
@@ -152,12 +177,11 @@ export default async function BuscarPage({
           margin: "0 auto",
           padding: "2rem 1.5rem",
           display: "grid",
-          gridTemplateColumns: "220px 1fr",
+          gridTemplateColumns: "240px 1fr",
           gap: "2rem",
           alignItems: "start",
         }}
       >
-        {/* Sidebar */}
         <aside>
           <div
             style={{
@@ -167,48 +191,193 @@ export default async function BuscarPage({
               padding: "1.25rem",
               position: "sticky",
               top: 80,
+              maxHeight: "calc(100vh - 100px)",
+              overflowY: "auto",
             }}
           >
-            <p style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--gray-800)", marginBottom: "0.875rem", textTransform: "uppercase", letterSpacing: "0.06em" }}>
-              Barrio
+            <p
+              style={{
+                fontWeight: 700,
+                fontSize: "0.875rem",
+                color: "var(--gray-800)",
+                marginBottom: "0.875rem",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+              }}
+            >
+              Zona (varias)
             </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem", maxHeight: 400, overflowY: "auto" }}>
-              <Link
-                href={(() => { const p = new URLSearchParams(); if (params.categorias) p.set("categorias", params.categorias); if (params.q) p.set("q", params.q); if (params.minRating) p.set("minRating", params.minRating); return `/buscar?${p.toString()}`; })()}
+            <Suspense
+              fallback={
+                <div style={{ color: "var(--gray-400)", fontSize: "0.875rem" }}>Cargando zonas…</div>
+              }
+            >
+              <BuscarBarrioPicker allNeighborhoods={nbListForPicker} flatParams={flat} />
+            </Suspense>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
                 style={{
-                  padding: "0.4rem 0.625rem",
-                  borderRadius: 6,
+                  fontWeight: 700,
                   fontSize: "0.875rem",
-                  textDecoration: "none",
-                  background: !params.barrio ? "var(--blue-50)" : "transparent",
-                  color: !params.barrio ? "var(--blue-600)" : "var(--gray-700)",
-                  fontWeight: !params.barrio ? 600 : 400,
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
                 }}
               >
-                Todos los barrios
-              </Link>
-              {allNeighborhoods.map((nb) => (
-                <Link
-                  key={nb.slug}
-                  href={(() => { const p = new URLSearchParams(); if (params.categorias) p.set("categorias", params.categorias); if (params.q) p.set("q", params.q); if (params.minRating) p.set("minRating", params.minRating); p.set("barrio", nb.slug); return `/buscar?${p.toString()}`; })()}
-                  style={{
-                    padding: "0.4rem 0.625rem",
-                    borderRadius: 6,
-                    fontSize: "0.875rem",
-                    textDecoration: "none",
-                    background: params.barrio === nb.slug ? "var(--blue-50)" : "transparent",
-                    color: params.barrio === nb.slug ? "var(--blue-600)" : "var(--gray-700)",
-                    fontWeight: params.barrio === nb.slug ? 600 : 400,
-                  }}
-                >
-                  {nb.name}
-                </Link>
-              ))}
+                Distancia
+              </p>
+              <Suspense
+                fallback={<div style={{ color: "var(--gray-400)", fontSize: "0.875rem" }}>Cargando…</div>}
+              >
+                {params.nearLat && params.nearLng ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <p style={{ fontSize: "0.8125rem", color: "var(--gray-700)", margin: 0 }}>
+                      Filtrando por distancia ({params.radiusKm ?? "5"} km)
+                    </p>
+                    <BuscarCercaModal
+                      flatParams={flat}
+                      triggerLabel="Cambiar ubicación"
+                      triggerVariant="link"
+                    />
+                    <BuscarFilterLink
+                      flat={flat}
+                      patch={{ nearLat: null, nearLng: null, radiusKm: null }}
+                      style={{
+                        fontSize: "0.75rem",
+                        color: "var(--blue-600)",
+                        textDecoration: "none",
+                      }}
+                    >
+                      Quitar filtro de distancia
+                    </BuscarFilterLink>
+                  </div>
+                ) : (
+                  <BuscarCercaModal flatParams={flat} triggerLabel="Buscar cerca de tu ubicación" triggerVariant="cta" />
+                )}
+              </Suspense>
             </div>
 
-            {/* Rating filter */}
-            <div style={{ marginTop: "1.25rem", borderTop: "1px solid var(--gray-100)", paddingTop: "1.25rem" }}>
-              <p style={{ fontWeight: 700, fontSize: "0.875rem", color: "var(--gray-800)", marginBottom: "0.875rem", textTransform: "uppercase", letterSpacing: "0.06em" }}>
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Jurisdicción
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                {[
+                  { label: "Todas", value: null as string | null },
+                  { label: "CABA", value: "caba" },
+                  { label: "Prov. Buenos Aires", value: "pba" },
+                ].map(({ label, value }) => {
+                  const active = (params.jurisd ?? "") === (value ?? "");
+                  return (
+                    <BuscarFilterLink
+                      key={label}
+                      flat={flat}
+                      patch={{ jurisd: value === null ? null : value }}
+                      style={{
+                        padding: "0.4rem 0.625rem",
+                        borderRadius: 6,
+                        fontSize: "0.875rem",
+                        textDecoration: "none",
+                        background: active ? "var(--blue-50)" : "transparent",
+                        color: active ? "var(--blue-600)" : "var(--gray-700)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {label}
+                    </BuscarFilterLink>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Ordenar por
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                {[
+                  { label: "Mejor puntuación", value: "rating" },
+                  { label: "Más reseñas", value: "reviews" },
+                  { label: "Más recientes", value: "newest" },
+                ].map(({ label, value }) => {
+                  const active = (params.sort ?? "rating") === value;
+                  return (
+                    <BuscarFilterLink
+                      key={value}
+                      flat={flat}
+                      patch={{ sort: value === "rating" ? null : value }}
+                      style={{
+                        padding: "0.4rem 0.625rem",
+                        borderRadius: 6,
+                        fontSize: "0.875rem",
+                        textDecoration: "none",
+                        background: active ? "var(--blue-50)" : "transparent",
+                        color: active ? "var(--blue-600)" : "var(--gray-700)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {label}
+                    </BuscarFilterLink>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
                 Puntaje mínimo
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
@@ -220,18 +389,11 @@ export default async function BuscarPage({
                   { label: "⭐⭐ 2+", value: "2" },
                 ].map(({ label, value }) => {
                   const isActive = (params.minRating ?? "") === value;
-                  const href = (() => {
-                    const p = new URLSearchParams();
-                    if (params.categorias) p.set("categorias", params.categorias);
-                    if (params.barrio) p.set("barrio", params.barrio);
-                    if (params.q) p.set("q", params.q);
-                    if (value) p.set("minRating", value);
-                    return `/buscar?${p.toString()}`;
-                  })();
                   return (
-                    <Link
-                      key={value}
-                      href={href}
+                    <BuscarFilterLink
+                      key={value || "all"}
+                      flat={flat}
+                      patch={{ minRating: value || null }}
                       style={{
                         padding: "0.4rem 0.625rem",
                         borderRadius: 6,
@@ -243,30 +405,281 @@ export default async function BuscarPage({
                       }}
                     >
                       {label}
-                    </Link>
+                    </BuscarFilterLink>
                   );
                 })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Experiencia (años)
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                {[
+                  { label: "Sin filtro", patch: { minYears: null, maxYears: null } },
+                  { label: "1+ años", patch: { minYears: "1", maxYears: null } },
+                  { label: "5+ años", patch: { minYears: "5", maxYears: null } },
+                  { label: "10+ años", patch: { minYears: "10", maxYears: null } },
+                  { label: "Hasta 5 años", patch: { minYears: null, maxYears: "5" } },
+                ].map((row) => {
+                  const active =
+                    (params.minYears ?? "") === (row.patch.minYears ?? "") &&
+                    (params.maxYears ?? "") === (row.patch.maxYears ?? "");
+                  return (
+                    <BuscarFilterLink
+                      key={row.label}
+                      flat={flat}
+                      patch={row.patch}
+                      style={{
+                        padding: "0.4rem 0.625rem",
+                        borderRadius: 6,
+                        fontSize: "0.875rem",
+                        textDecoration: "none",
+                        background: active ? "var(--blue-50)" : "transparent",
+                        color: active ? "var(--blue-600)" : "var(--gray-700)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {row.label}
+                    </BuscarFilterLink>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Precio orientativo
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                {[
+                  { label: "Todos", value: null as string | null },
+                  { label: "Económico", value: "low" },
+                  { label: "Medio", value: "mid" },
+                  { label: "Premium", value: "high" },
+                ].map(({ label, value }) => {
+                  const active = (params.priceBand ?? "") === (value ?? "");
+                  return (
+                    <BuscarFilterLink
+                      key={label}
+                      flat={flat}
+                      patch={{ priceBand: value }}
+                      style={{
+                        padding: "0.4rem 0.625rem",
+                        borderRadius: 6,
+                        fontSize: "0.875rem",
+                        textDecoration: "none",
+                        background: active ? "var(--blue-50)" : "transparent",
+                        color: active ? "var(--blue-600)" : "var(--gray-700)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {label}
+                    </BuscarFilterLink>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Idioma
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                {[
+                  { label: "Todos", value: null as string | null },
+                  { label: "Inglés (en)", value: "en" },
+                  { label: "Portugués (pt)", value: "pt" },
+                ].map(({ label, value }) => {
+                  const active = (params.lang ?? "") === (value ?? "");
+                  return (
+                    <BuscarFilterLink
+                      key={label}
+                      flat={flat}
+                      patch={{ lang: value }}
+                      style={{
+                        padding: "0.4rem 0.625rem",
+                        borderRadius: 6,
+                        fontSize: "0.875rem",
+                        textDecoration: "none",
+                        background: active ? "var(--blue-50)" : "transparent",
+                        color: active ? "var(--blue-600)" : "var(--gray-700)",
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {label}
+                    </BuscarFilterLink>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                borderTop: "1px solid var(--gray-100)",
+                paddingTop: "1.25rem",
+              }}
+            >
+              <p
+                style={{
+                  fontWeight: 700,
+                  fontSize: "0.875rem",
+                  color: "var(--gray-800)",
+                  marginBottom: "0.875rem",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                }}
+              >
+                Urgencia
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+                <BuscarFilterLink
+                  flat={flat}
+                  patch={{ urgent: null }}
+                  style={{
+                    padding: "0.4rem 0.625rem",
+                    borderRadius: 6,
+                    fontSize: "0.875rem",
+                    textDecoration: "none",
+                    background: !params.urgent ? "var(--blue-50)" : "transparent",
+                    color: !params.urgent ? "var(--blue-600)" : "var(--gray-700)",
+                    fontWeight: !params.urgent ? 600 : 400,
+                  }}
+                >
+                  Todos
+                </BuscarFilterLink>
+                <BuscarFilterLink
+                  flat={flat}
+                  patch={{ urgent: "1" }}
+                  style={{
+                    padding: "0.4rem 0.625rem",
+                    borderRadius: 6,
+                    fontSize: "0.875rem",
+                    textDecoration: "none",
+                    background: params.urgent === "1" ? "var(--blue-50)" : "transparent",
+                    color: params.urgent === "1" ? "var(--blue-600)" : "var(--gray-700)",
+                    fontWeight: params.urgent === "1" ? 600 : 400,
+                  }}
+                >
+                  Acepta trabajos urgentes
+                </BuscarFilterLink>
               </div>
             </div>
           </div>
         </aside>
 
-        {/* Results */}
         <div>
-          <div style={{ marginBottom: "1.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-            <h1 style={{ fontFamily: "'Fraunces', Georgia, serif", fontWeight: 700, fontSize: "1.5rem", color: "var(--blue-950)" }}>
+          <div
+            style={{
+              marginBottom: "1.5rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "0.5rem",
+            }}
+          >
+            <h1
+              style={{
+                fontFamily: "'Fraunces', Georgia, serif",
+                fontWeight: 700,
+                fontSize: "1.5rem",
+                color: "var(--blue-950)",
+              }}
+            >
               {activeCategories.length > 0
                 ? activeCategories.map((c) => `${c.icon} ${c.label}`).join(" · ")
                 : "Todos los profesionales"}
-              {params.barrio && <span style={{ fontWeight: 400, color: "var(--gray-500)", fontSize: "1.125rem" }}> en {params.barrio.replace(/-/g, " ")}</span>}
-              {params.q && <span style={{ fontWeight: 400, color: "var(--gray-500)", fontSize: "1.125rem" }}> · "{params.q}"</span>}
+              {zoneSnippet && (
+                <span style={{ fontWeight: 400, color: "var(--gray-500)", fontSize: "1.125rem" }}>
+                  {" "}
+                  en {zoneSnippet}
+                </span>
+              )}
+              {params.q && (
+                <span style={{ fontWeight: 400, color: "var(--gray-500)", fontSize: "1.125rem" }}>
+                  {" "}
+                  · &quot;{params.q}&quot;
+                </span>
+              )}
             </h1>
-            <span style={{ fontSize: "0.875rem", color: "var(--gray-500)" }}>
-              {results.length} resultado{results.length !== 1 ? "s" : ""}
-            </span>
+            <div style={{ textAlign: "right", fontSize: "0.875rem", color: "var(--gray-500)" }}>
+              {total === 0 ? (
+                <span>0 resultados</span>
+              ) : (
+                <>
+                  <span>
+                    Mostrando {pagedStart}–{pagedEnd} de {total} resultado{total !== 1 ? "s" : ""}
+                  </span>
+                  {maxPage > 1 && (
+                    <span style={{ display: "block", marginTop: 4 }}>
+                      Página {page} de {maxPage}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
 
-          {results.length === 0 ? (
+          <BuscarPaginationBar
+            flat={flat}
+            total={total}
+            perPage={perPage}
+            page={page}
+            maxPage={maxPage}
+            marginBottom="1.25rem"
+          />
+
+          {mapMarkers.length > 0 && <BuscarMapaClient markers={mapMarkers} />}
+
+          {total === 0 ? (
             <div
               style={{
                 textAlign: "center",
@@ -285,90 +698,130 @@ export default async function BuscarPage({
               </p>
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              {results.map((r) => (
-                <Link
-                  key={r.id}
-                  href={`/oficio/${r.id}`}
-                  className="result-hover"
-                  style={{
-                    display: "flex",
-                    gap: "1.25rem",
-                    padding: "1.25rem 1.5rem",
-                    background: "#fff",
-                    border: "1.5px solid var(--gray-200)",
-                    borderRadius: 14,
-                    textDecoration: "none",
-                    boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
-                    alignItems: "center",
-                  }}
-                >
-                  {/* Avatar */}
-                  <div
-                    style={{
-                      width: 56,
-                      height: 56,
-                      borderRadius: "50%",
-                      background: "var(--blue-600)",
-                      color: "#fff",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontFamily: "'Fraunces', Georgia, serif",
-                      fontWeight: 700,
-                      fontSize: "1.25rem",
-                      flexShrink: 0,
+            <Suspense fallback={<div style={{ color: "var(--gray-500)" }}>Cargando resultados…</div>}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                {pagedResults.map((r) => (
+                  <BuscarResultCard
+                    key={r.id}
+                    r={{
+                      id: r.id,
+                      bio: r.bio,
+                      yearsExperience: r.yearsExperience,
+                      avgRating: r.avgRating,
+                      reviewCount: r.reviewCount,
+                      userName: r.userName,
+                      categoryName: r.categoryName,
+                      categoryIcon: r.categoryIcon,
+                      neighborhoodName: r.neighborhoodName,
+                      featured:
+                        r.featuredUntil != null &&
+                        r.featuredUntil instanceof Date &&
+                        r.featuredUntil.getTime() > Date.now(),
                     }}
-                  >
-                    {r.userName?.[0]?.toUpperCase() ?? "?"}
-                  </div>
-
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "0.5rem" }}>
-                      <div>
-                        <p style={{ fontWeight: 700, fontSize: "1rem", color: "var(--blue-950)" }}>
-                          {r.userName ?? "Profesional"}
-                        </p>
-                        <p style={{ fontSize: "0.875rem", color: "var(--blue-600)", fontWeight: 500 }}>
-                          {r.categoryIcon} {r.categoryName}
-                          {r.neighborhoodName && <span style={{ color: "var(--gray-400)" }}> · {r.neighborhoodName}</span>}
-                        </p>
-                      </div>
-                      <div style={{ textAlign: "right" }}>
-                        <Stars value={r.avgRating} />
-                        <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)" }}>
-                          {r.reviewCount} reseña{r.reviewCount !== 1 ? "s" : ""}
-                        </p>
-                      </div>
-                    </div>
-                    {r.bio && (
-                      <p
-                        style={{
-                          marginTop: "0.5rem",
-                          fontSize: "0.9375rem",
-                          color: "var(--gray-600)",
-                          lineHeight: 1.5,
-                          display: "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: "vertical",
-                          overflow: "hidden",
-                        }}
-                      >
-                        {r.bio}
-                      </p>
-                    )}
-                    {r.yearsExperience && (
-                      <p style={{ marginTop: "0.375rem", fontSize: "0.8125rem", color: "var(--gray-500)" }}>
-                        {r.yearsExperience} año{r.yearsExperience !== 1 ? "s" : ""} de experiencia
-                      </p>
-                    )}
-                  </div>
-                </Link>
-              ))}
-            </div>
+                    favoriteInitial={favoriteSet.has(r.id)}
+                    serverLoggedIn={!!userId}
+                  />
+                ))}
+              </div>
+            </Suspense>
           )}
+          <BuscarPaginationBar
+            flat={flat}
+            total={total}
+            perPage={perPage}
+            page={page}
+            maxPage={maxPage}
+            marginTop="1.5rem"
+          />
         </div>
       </div>
+
+      <Suspense fallback={null}>
+        <BuscarCompareBar />
+      </Suspense>
+
+      {communityRecs.length > 0 && (
+        <div style={{ maxWidth: 1200, margin: "0 auto", padding: "0 1.5rem 2.5rem" }}>
+          <h2
+            style={{
+              fontFamily: "'Fraunces', Georgia, serif",
+              fontWeight: 700,
+              fontSize: "1.25rem",
+              color: "var(--blue-950)",
+              marginBottom: "1rem",
+            }}
+          >
+            Recomendados por la comunidad
+          </h2>
+          <p style={{ fontSize: "0.875rem", color: "var(--gray-500)", margin: "0 0 1rem 0" }}>
+            Profesionales sugeridos por vecinos; aún no tienen ficha verificada en el directorio.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+            {communityRecs.map((c) => (
+              <div
+                key={c.id}
+                style={{
+                  display: "flex",
+                  gap: "1rem",
+                  padding: "1rem 1.25rem",
+                  background: "#faf5ff",
+                  border: "1.5px solid #e9d5ff",
+                  borderRadius: 14,
+                  alignItems: "flex-start",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    color: "#7c3aed",
+                    background: "#f3e8ff",
+                    padding: "0.25rem 0.5rem",
+                    borderRadius: 6,
+                    flexShrink: 0,
+                  }}
+                >
+                  Recomendado
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p
+                    style={{
+                      fontWeight: 700,
+                      fontSize: "1rem",
+                      color: "var(--blue-950)",
+                      margin: "0 0 0.25rem 0",
+                    }}
+                  >
+                    {c.professionalName}
+                  </p>
+                  <p style={{ fontSize: "0.875rem", color: "var(--gray-600)", margin: 0 }}>
+                    {c.categoryIcon && c.categoryName ? `${c.categoryIcon} ${c.categoryName}` : "Rubro a confirmar"}
+                    {c.neighborhoodName && (
+                      <span style={{ color: "var(--gray-400)" }}> · {c.neighborhoodName}</span>
+                    )}
+                  </p>
+                </div>
+                <Link
+                  href="/registrar/oficio"
+                  style={{
+                    fontSize: "0.8125rem",
+                    fontWeight: 600,
+                    color: "var(--blue-600)",
+                    textDecoration: "none",
+                    flexShrink: 0,
+                    alignSelf: "center",
+                  }}
+                >
+                  ¿Sos vos? Registrate
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
+    </BuscarCompareProvider>
   );
 }

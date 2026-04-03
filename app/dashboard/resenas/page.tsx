@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { getDashboardContext } from "@/lib/dashboard-data";
 import { db } from "@/db";
-import { oficioProfiles, reviews, user } from "@/db/schema";
+import { reviews, user } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
 
 function timeAgo(date: Date): string {
@@ -15,13 +14,10 @@ function timeAgo(date: Date): string {
 }
 
 export default async function ResenasPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
+  const ctx = await getDashboardContext();
+  if (!ctx) redirect("/login");
 
-  const [profile] = await db
-    .select({ id: oficioProfiles.id, avgRating: oficioProfiles.avgRating, reviewCount: oficioProfiles.reviewCount, status: oficioProfiles.status })
-    .from(oficioProfiles)
-    .where(eq(oficioProfiles.userId, session.user.id));
+  const profile = ctx.profile;
 
   if (!profile || profile.status !== "approved") {
     return (

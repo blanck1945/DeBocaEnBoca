@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useOptionalBuscarCompare } from "@/app/buscar/BuscarCompareContext";
 
 const ALL_CATEGORIES = [
   { label: "Plomería", slug: "plomeria", icon: "🔧" },
@@ -13,25 +14,34 @@ const ALL_CATEGORIES = [
   { label: "Jardinería", slug: "jardineria", icon: "🌿" },
   { label: "Mudanzas", slug: "mudanzas", icon: "📦" },
   { label: "Albañilería", slug: "albanileria", icon: "🧱" },
+  { label: "Herrería", slug: "herreria", icon: "⚙️" },
+  { label: "Vidriería", slug: "vidrieria", icon: "🪟" },
+  { label: "Techista", slug: "techista", icon: "🔨" },
 ];
 
 type Props = {
   activeCategorias: string[];
-  barrio?: string;
-  q?: string;
-  minRating?: string;
+  baseParams: Record<string, string | undefined>;
 };
 
-export default function CategoryPills({ activeCategorias, barrio, q, minRating }: Props) {
+export default function CategoryPills({ activeCategorias, baseParams }: Props) {
   const router = useRouter();
+  const compareCtx = useOptionalBuscarCompare();
 
   function buildUrl(newCategorias: string[]) {
     const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(baseParams)) {
+      if (k === "categorias" || k === "page" || k === "compare") continue;
+      if (v != null && v !== "") p.set(k, v);
+    }
+    if (compareCtx && compareCtx.ids.length > 0) {
+      p.set("compare", compareCtx.ids.join(","));
+    } else if (baseParams.compare) {
+      p.set("compare", baseParams.compare);
+    }
     if (newCategorias.length) p.set("categorias", newCategorias.join(","));
-    if (barrio) p.set("barrio", barrio);
-    if (q) p.set("q", q);
-    if (minRating) p.set("minRating", minRating);
-    return `/buscar?${p.toString()}`;
+    const s = p.toString();
+    return s ? `/buscar?${s}` : "/buscar";
   }
 
   function toggle(slug: string) {
@@ -64,6 +74,7 @@ export default function CategoryPills({ activeCategorias, barrio, q, minRating }
   return (
     <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
       <button
+        type="button"
         onClick={clearAll}
         style={{
           ...pillBase,
@@ -80,6 +91,7 @@ export default function CategoryPills({ activeCategorias, barrio, q, minRating }
         return (
           <button
             key={cat.slug}
+            type="button"
             onClick={() => toggle(cat.slug)}
             style={{
               ...pillBase,

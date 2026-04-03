@@ -1,15 +1,11 @@
-import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import Link from "next/link";
-import { auth } from "@/lib/auth";
 import SearchForm from "@/app/components/SearchForm";
+import LandingGate from "@/app/components/LandingGate";
 
-export default async function LandingPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (session) redirect("/buscar");
-
+export default function LandingPage() {
   return (
-    <>
+    <LandingGate>
+      <>
       {/* ── HERO ──────────────────────────────────────────────────────────── */}
       <section
         style={{
@@ -113,7 +109,7 @@ export default async function LandingPage() {
                 fontStyle: "italic",
               }}
             >
-              boca a boca
+              Boca a Boca
             </span>
           </h1>
 
@@ -145,7 +141,7 @@ export default async function LandingPage() {
             {[
               { value: "1.200+", label: "profesionales" },
               { value: "10", label: "oficios" },
-              { value: "48", label: "barrios de CABA" },
+              { value: "48+", label: "zonas CABA y GBA" },
             ].map((s) => (
               <div key={s.label} style={{ textAlign: "center" }}>
                 <div
@@ -644,7 +640,7 @@ export default async function LandingPage() {
               </p>
               <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
                 {[
-                  ["🔍", "Búsqueda por oficio y barrio", "Filtrá por las 10 categorías y los 48 barrios de CABA."],
+                  ["🔍", "Búsqueda por oficio y barrio", "Filtrá por categorías y zona: barrios de CABA o localidades de la Provincia."],
                   ["⭐", "Reseñas verificadas de vecinos", "Solo personas reales que contrataron al profesional pueden opinar."],
                   ["📞", "Contacto directo sin intermediarios", "WhatsApp, teléfono o Instagram — elegís vos cómo comunicarte."],
                   ["💬", "Foro de consultas comunitario", "Preguntale a la comunidad antes de decidir. Miles de vecinos responden."],
@@ -708,7 +704,7 @@ export default async function LandingPage() {
                   ["🆓", "Perfil 100% gratuito", "Publicá tu perfil sin pagar ni un peso. Sin planes, sin suscripción."],
                   ["🏆", "Tu reputación, tu mayor activo", "Cada trabajo bien hecho se convierte en una reseña que atrae nuevos clientes."],
                   ["💰", "Sin comisiones por trabajo", "El cliente te contacta a vos directamente. Lo que cobrás es tuyo."],
-                  ["📈", "Crecé con el boca en boca digital", "Un cliente satisfecho recomienda tu perfil. Así se construye la reputación."],
+                  ["📈", "Crecé con Boca a Boca", "Un cliente satisfecho recomienda tu perfil. Así se construye la reputación."],
                   ["✅", "Verificación de identidad", "El proceso de verificación genera más confianza en los clientes."],
                 ].map(([icon, title, desc]) => (
                   <li key={title} style={{ display: "flex", gap: "0.875rem", alignItems: "flex-start" }}>
@@ -865,6 +861,7 @@ export default async function LandingPage() {
           </div>
         </div>
       </section>
-    </>
+      </>
+    </LandingGate>
   );
 }

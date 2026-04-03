@@ -4,6 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "@/lib/auth-client";
+import { DEV_TEST_CREDENTIALS, DEV_ADMIN_CREDENTIALS } from "@/lib/dev-test-login";
+
+const isDev = process.env.NODE_ENV === "development";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,6 +25,40 @@ export default function LoginPage() {
       setLoading(false);
     } else {
       router.push("/dashboard");
+      router.refresh();
+    }
+  }
+
+  async function handleDevLogin() {
+    setLoading(true);
+    setError("");
+    const { error: err } = await signIn.email({
+      email: DEV_TEST_CREDENTIALS.email,
+      password: DEV_TEST_CREDENTIALS.password,
+      callbackURL: "/dashboard",
+    });
+    if (err) {
+      setError(err.message ?? "Email o contraseña incorrectos");
+      setLoading(false);
+    } else {
+      router.push("/dashboard");
+      router.refresh();
+    }
+  }
+
+  async function handleAdminDevLogin() {
+    setLoading(true);
+    setError("");
+    const { error: err } = await signIn.email({
+      email: DEV_ADMIN_CREDENTIALS.email,
+      password: DEV_ADMIN_CREDENTIALS.password,
+      callbackURL: "/admin",
+    });
+    if (err) {
+      setError(err.message ?? "Email o contraseña incorrectos");
+      setLoading(false);
+    } else {
+      router.push("/admin");
       router.refresh();
     }
   }
@@ -51,7 +88,7 @@ export default function LoginPage() {
               marginBottom: "0.5rem",
             }}
           >
-            De Boca en Boca
+            Boca a Boca
           </Link>
           <p style={{ color: "var(--gray-500)", fontSize: "0.9375rem" }}>
             Ingresá a tu cuenta
@@ -138,6 +175,51 @@ export default function LoginPage() {
           >
             {loading ? "Ingresando..." : "Ingresar"}
           </button>
+
+          {isDev && (
+            <>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleDevLogin}
+                style={{
+                  padding: "0.625rem 0.75rem",
+                  borderRadius: 8,
+                  background: "#fff",
+                  color: "var(--gray-700)",
+                  fontWeight: 600,
+                  fontSize: "0.875rem",
+                  border: "1.5px solid var(--gray-300)",
+                  cursor: loading ? "not-allowed" : "pointer",
+                }}
+              >
+                Entrar con cuenta de prueba
+              </button>
+              <p style={{ fontSize: "0.8125rem", color: "var(--gray-500)", margin: 0, lineHeight: 1.5 }}>
+                Admin (CRM):{" "}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleAdminDevLogin}
+                  style={{
+                    padding: 0,
+                    border: "none",
+                    background: "none",
+                    color: "var(--blue-600)",
+                    fontWeight: 600,
+                    fontSize: "inherit",
+                    cursor: loading ? "not-allowed" : "pointer",
+                    textDecoration: "underline",
+                  }}
+                >
+                  iniciar sesión como administrador
+                </button>
+                <span style={{ display: "block", marginTop: "0.35rem", fontSize: "0.75rem", color: "var(--gray-400)" }}>
+                  Requiere <code style={{ fontSize: "0.7rem" }}>npm run db:seed-ten</code> (misma base que la app).
+                </span>
+              </p>
+            </>
+          )}
 
           <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--gray-500)", margin: 0 }}>
             ¿No tenés cuenta?{" "}

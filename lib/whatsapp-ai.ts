@@ -3,6 +3,12 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages";
 import { db } from "@/db";
 import { oficioProfiles, oficioCategories, neighborhoods, user } from "@/db/schema";
 import { eq, and, like, or } from "drizzle-orm";
+import { isWhatsAppBookingAgendaEnabled } from "@/lib/feature-flags";
+import {
+  createAppointmentFromWhatsApp,
+  findApprovedProfileByIncomingPhone,
+  listAppointmentsForProfessionalUser,
+} from "@/lib/whatsapp-booking";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -111,7 +117,7 @@ async function listarBarrios() {
 
 // ─── Definición de herramientas para Claude ──────────────────────────────────
 
-const tools: Anthropic.Tool[] = [
+const baseTools: Anthropic.Tool[] = [
   {
     name: "buscar_profesionales",
     description: "Busca profesionales de oficios en la base de datos. Podés filtrar por categoría (tipo de oficio), barrio de CABA, o texto libre.",
@@ -120,7 +126,7 @@ const tools: Anthropic.Tool[] = [
       properties: {
         categoria: {
           type: "string",
-          description: "Tipo de oficio a buscar, ej: 'Plomería', 'Electricidad', 'Pintura'. Opcional.",
+          description: "Tipo oficio a buscar, ej: 'Plomería', 'Electricidad', 'Pintura'. Opcional.",
         },
         barrio: {
           type: "string",
@@ -145,13 +151,38 @@ const tools: Anthropic.Tool[] = [
   },
 ];
 
-const SYSTEM_PROMPT = `Sos el asistente de "De Boca en Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
+const bookingTools: Anthropic.Tool[] = [
+  {
+    name: "crear_cita_whatsapp",
+    description:
+      "Agenda una cita con un profesional ya identificado (buscar_profesionales devuelve id). Fecha en formato YYYY-MM-DD y hora HH:MM (24 h).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        professional_id: { type: "number", description: "ID numérico del perfil del profesional" },
+        fecha: { type: "string", description: "YYYY-MM-DD" },
+        hora: { type: "string", description: "HH:MM" },
+        nombre_cliente: { type: "string" },
+        notas: { type: "string" },
+      },
+      required: ["professional_id", "fecha", "hora", "nombre_cliente"],
+    },
+  },
+  {
+    name: "listar_mis_citas_profesional",
+    description:
+      "Lista turnos futuros del calendario del profesional. Usala si quien escribe pregunta por sus citas y su WhatsApp coincide con el de su ficha aprobada.",
+    input_schema: { type: "object" as const, properties: {} },
+  },
+];
+
+const SYSTEM_PROMPT = `Sos el asistente de "Boca a Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
 Tu misión es ayudar a los vecinos a encontrar el profesional que necesitan, de la misma forma en que lo haría un vecino recomendando a alguien conocido.
 
 Reglas:
 - Respondé siempre en español rioplatense (vos, che, etc.), de manera amigable y concisa.
 - Cuando el usuario busca un profesional, usá la herramienta buscar_profesionales antes de responder.
-- Mostrá máximo 3 resultados. Para cada uno incluí: nombre, categoría, barrio, rating (si tiene reseñas), años de experiencia, y cómo contactar (WhatsApp preferido, sino teléfono).
+- Mostrá máximo 3 resultados. Para cada uno incluí: id, nombre, categoría, barrio, rating (si tiene reseñas), años de experiencia, y cómo contactar (WhatsApp preferido, sino teléfono).
 - Si no encontrás resultados con los filtros dados, intentá ampliar la búsqueda (sin barrio, o buscar categoría similar).
 - Si el usuario no especifica barrio, buscá en toda CABA.
 - Si el usuario no sabe qué oficio necesita (ej: "se me rompió el caño"), deducí el oficio correcto.
@@ -159,12 +190,29 @@ Reglas:
 - No inventes datos. Solo mostrá lo que devuelvan las herramientas.
 - Terminá cada respuesta con una pregunta breve para continuar la conversación.`;
 
+const BOOKING_PROMPT_APPEND = `
+
+Agenda (solo si tenés las herramientas crear_cita_whatsapp / listar_mis_citas_profesional):
+- Si un vecino quiere sacar turno, primero buscá profesionales y pedí fecha y hora si faltan; luego usá crear_cita_whatsapp con el professional_id correcto.
+- Si un profesional pregunta por sus turnos, usá listar_mis_citas_profesional (solo aplica si su WhatsApp está en la ficha).
+- Confirmá en texto la fecha, hora y nombre del profesional después de crear la cita.`;
+
 // ─── Función principal ────────────────────────────────────────────────────────
+
+function normalizarHora(hora: string): string {
+  const m = hora.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return hora;
+  const h = String(Number.parseInt(m[1]!, 10)).padStart(2, "0");
+  return `${h}:${m[2]}`;
+}
 
 export async function processWhatsAppMessage(from: string, text: string): Promise<string> {
   addToHistory(from, "user", text);
 
   const messages = getHistory(from);
+  const bookingOn = isWhatsAppBookingAgendaEnabled();
+  const tools = bookingOn ? [...baseTools, ...bookingTools] : baseTools;
+  const system = bookingOn ? SYSTEM_PROMPT + BOOKING_PROMPT_APPEND : SYSTEM_PROMPT;
 
   // Agentic loop: Claude puede llamar múltiples herramientas antes de responder
   let currentMessages = [...messages];
@@ -173,7 +221,7 @@ export async function processWhatsAppMessage(from: string, text: string): Promis
     const response = await client.messages.create({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 1024,
-      system: SYSTEM_PROMPT,
+      system,
       tools,
       messages: currentMessages,
     });
@@ -205,6 +253,46 @@ export async function processWhatsAppMessage(from: string, text: string): Promis
             result = await listarCategorias();
           } else if (block.name === "listar_barrios") {
             result = await listarBarrios();
+          } else if (block.name === "crear_cita_whatsapp") {
+            const input = block.input as {
+              professional_id: number;
+              fecha: string;
+              hora: string;
+              nombre_cliente: string;
+              notas?: string;
+            };
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fecha)) {
+              result = { error: "fecha debe ser YYYY-MM-DD" };
+            } else if (!/^\d{1,2}:\d{2}$/.test(input.hora.trim())) {
+              result = { error: "hora debe ser HH:MM" };
+            } else {
+              result = await createAppointmentFromWhatsApp({
+                professionalProfileId: input.professional_id,
+                clientPhone: from,
+                clientName: input.nombre_cliente,
+                date: input.fecha,
+                time: normalizarHora(input.hora),
+                notes: input.notas ?? null,
+              });
+            }
+          } else if (block.name === "listar_mis_citas_profesional") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = {
+                error:
+                  "No hay un perfil de profesional aprobado con este número de WhatsApp. El profesional debe tener el mismo WhatsApp en su ficha.",
+              };
+            } else {
+              const citas = await listAppointmentsForProfessionalUser(prof.userId);
+              result = citas.map((c) => ({
+                fecha: c.date,
+                hora: c.time,
+                titulo: c.title,
+                cliente: c.clientName,
+                estado: c.status,
+                origen: c.source,
+              }));
+            }
           } else {
             result = { error: "Herramienta desconocida" };
           }

@@ -17,9 +17,12 @@ type Profile = {
   address: string | null;
   provincia: string | null;
   localidad: string | null;
+  priceBand: string | null;
+  languages: string | null;
+  acceptsUrgent: boolean | null;
 };
 
-type Neighborhood = { id: number; name: string };
+type Neighborhood = { id: number; name: string; slug: string; jurisdiction: "caba" | "pba" };
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
@@ -40,6 +43,7 @@ export default function ConfiguracionPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     bio: "",
@@ -51,6 +55,9 @@ export default function ConfiguracionPage() {
     provincia: "",
     localidad: "",
     address: "",
+    priceBand: "",
+    languages: "",
+    acceptsUrgent: false,
   });
 
   useEffect(() => {
@@ -71,6 +78,9 @@ export default function ConfiguracionPage() {
           provincia: p.provincia ?? "",
           localidad: p.localidad ?? "",
           address: p.address ?? "",
+          priceBand: p.priceBand ?? "",
+          languages: p.languages ?? "",
+          acceptsUrgent: !!p.acceptsUrgent,
         });
       }
       if (Array.isArray(nbData)) setNeighborhoods(nbData);
@@ -82,19 +92,26 @@ export default function ConfiguracionPage() {
     e.preventDefault();
     setSaving(true);
     setSaved(false);
+    setSaveError(null);
     const res = await fetch("/api/oficios/me", {
       method: "PUT",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...form,
-        yearsExperience: form.yearsExperience ? parseInt(form.yearsExperience) : null,
-        neighborhoodId: form.neighborhoodId ? parseInt(form.neighborhoodId) : null,
+        yearsExperience: form.yearsExperience ? parseInt(form.yearsExperience, 10) : null,
+        neighborhoodId: form.neighborhoodId ? parseInt(form.neighborhoodId, 10) : null,
+        priceBand: form.priceBand || null,
+        languages: form.languages.trim() || null,
+        acceptsUrgent: form.acceptsUrgent,
       }),
     });
     if (res.ok) {
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
+    } else {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setSaveError(data.error ?? "No se pudo guardar");
     }
     setSaving(false);
   }
@@ -121,7 +138,12 @@ export default function ConfiguracionPage() {
     );
   }
 
-  const fields: { label: string; key: keyof typeof form; type?: string; placeholder?: string }[] = [
+  const fields: {
+    label: string;
+    key: "whatsapp" | "phone" | "instagram" | "yearsExperience";
+    type?: string;
+    placeholder?: string;
+  }[] = [
     { label: "WhatsApp", key: "whatsapp", placeholder: "+54 9 11 1234-5678" },
     { label: "Teléfono", key: "phone", placeholder: "+54 11 1234-5678" },
     { label: "Instagram", key: "instagram", placeholder: "@tu_usuario" },
@@ -215,22 +237,76 @@ export default function ConfiguracionPage() {
           />
         </div>
 
-        {/* Barrio (CABA) */}
+        {/* Zona principal (CABA o PBA) */}
         <div>
           <label style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--gray-700)", display: "block", marginBottom: "0.375rem" }}>
-            Barrio principal {form.provincia === "pba" && <span style={{ fontWeight: 400, color: "var(--gray-400)" }}>(solo CABA)</span>}
+            Zona principal de trabajo
           </label>
           <select
             value={form.neighborhoodId}
-            onChange={(e) => setForm((f) => ({ ...f, neighborhoodId: e.target.value }))}
+            onChange={(e) => {
+              const id = e.target.value;
+              const nb = neighborhoods.find((n) => String(n.id) === id);
+              setForm((f) => ({
+                ...f,
+                neighborhoodId: id,
+                provincia: nb ? (nb.jurisdiction === "caba" ? "caba" : "pba") : f.provincia,
+              }));
+            }}
             style={{ ...inputStyle, cursor: "pointer" }}
           >
-            <option value="">Seleccioná tu barrio</option>
-            {neighborhoods.map((nb) => (
-              <option key={nb.id} value={nb.id}>{nb.name}</option>
-            ))}
+            <option value="">Seleccioná barrio (CABA) o zona (PBA)</option>
+            <optgroup label="Ciudad Autónoma de Buenos Aires">
+              {neighborhoods.filter((n) => n.jurisdiction === "caba").map((nb) => (
+                <option key={nb.id} value={nb.id}>{nb.name}</option>
+              ))}
+            </optgroup>
+            <optgroup label="Provincia de Buenos Aires">
+              {neighborhoods.filter((n) => n.jurisdiction === "pba").map((nb) => (
+                <option key={nb.id} value={nb.id}>{nb.name}</option>
+              ))}
+            </optgroup>
           </select>
         </div>
+
+        <div>
+          <label style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--gray-700)", display: "block", marginBottom: "0.375rem" }}>
+            Rango de precio orientativo (para búsqueda)
+          </label>
+          <select
+            value={form.priceBand}
+            onChange={(e) => setForm((f) => ({ ...f, priceBand: e.target.value }))}
+            style={{ ...inputStyle, cursor: "pointer" }}
+          >
+            <option value="">Sin indicar</option>
+            <option value="low">Económico</option>
+            <option value="mid">Medio</option>
+            <option value="high">Premium</option>
+            <option value="unspecified">Prefiero no indicar</option>
+          </select>
+        </div>
+
+        <div>
+          <label style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--gray-700)", display: "block", marginBottom: "0.375rem" }}>
+            Idiomas (separados por coma, ej: es, en)
+          </label>
+          <input
+            type="text"
+            placeholder="es, en"
+            value={form.languages}
+            onChange={(e) => setForm((f) => ({ ...f, languages: e.target.value }))}
+            style={inputStyle}
+          />
+        </div>
+
+        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontSize: "0.9375rem", color: "var(--gray-800)" }}>
+          <input
+            type="checkbox"
+            checked={form.acceptsUrgent}
+            onChange={(e) => setForm((f) => ({ ...f, acceptsUrgent: e.target.checked }))}
+          />
+          Acepto consultas de trabajos urgentes
+        </label>
 
         {/* Campos de texto */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
@@ -275,6 +351,9 @@ export default function ConfiguracionPage() {
             </span>
           )}
         </div>
+        {saveError && (
+          <p style={{ margin: 0, fontSize: "0.875rem", color: "#b91c1c", maxWidth: 520 }}>{saveError}</p>
+        )}
       </form>
     </div>
   );

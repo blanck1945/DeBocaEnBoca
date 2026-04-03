@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import Link from "next/link";
-import { auth } from "@/lib/auth";
+import { getDashboardContext } from "@/lib/dashboard-data";
 import { db } from "@/db";
 import { forumPosts, forumComments, user } from "@/db/schema";
-import { eq, like, desc } from "drizzle-orm";
+import { eq, like, desc, sql } from "drizzle-orm";
 
 function timeAgo(date: Date): string {
   const secs = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -16,13 +15,19 @@ function timeAgo(date: Date): string {
 }
 
 export default async function MencionesPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) redirect("/login");
+  const ctx = await getDashboardContext();
+  if (!ctx) redirect("/login");
 
-  const name = session.user.name ?? "";
+  const name = ctx.session.user.name ?? "";
 
   const mentionedPosts = await db
-    .select({ id: forumPosts.id, title: forumPosts.title, body: forumPosts.body, createdAt: forumPosts.createdAt, authorName: user.name })
+    .select({
+      id: forumPosts.id,
+      title: forumPosts.title,
+      body: forumPosts.body,
+      createdAt: forumPosts.createdAt,
+      authorName: sql<string | null>`coalesce(${user.name}, ${forumPosts.guestAuthorName})`,
+    })
     .from(forumPosts)
     .leftJoin(user, eq(forumPosts.authorId, user.id))
     .where(like(forumPosts.body, `%${name}%`))
@@ -30,7 +35,13 @@ export default async function MencionesPage() {
     .limit(30);
 
   const mentionedComments = await db
-    .select({ id: forumComments.id, postId: forumComments.postId, body: forumComments.body, createdAt: forumComments.createdAt, authorName: user.name })
+    .select({
+      id: forumComments.id,
+      postId: forumComments.postId,
+      body: forumComments.body,
+      createdAt: forumComments.createdAt,
+      authorName: sql<string | null>`coalesce(${user.name}, ${forumComments.guestAuthorName})`,
+    })
     .from(forumComments)
     .leftJoin(user, eq(forumComments.authorId, user.id))
     .where(like(forumComments.body, `%${name}%`))

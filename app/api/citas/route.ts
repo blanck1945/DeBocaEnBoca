@@ -1,16 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/db";
 import { appointments } from "@/db/schema";
 import { eq, and, like } from "drizzle-orm";
 
-export async function GET(req: NextRequest) {
+export async function GET(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const mes = req.nextUrl.searchParams.get("mes"); // "YYYY-MM"
+  const mes = new URL(req.url).searchParams.get("mes"); // "YYYY-MM"
 
   const conditions = [eq(appointments.userId, userId)];
   if (mes) conditions.push(like(appointments.date, `${mes}%`));
@@ -24,17 +24,19 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(result);
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await req.json();
-  const { title, clientName, date, time, notes } = body;
+  const { title, clientName, clientPhone, date, time, notes, source } = body;
 
   if (!title || !date || !time) {
     return NextResponse.json({ error: "Faltan campos requeridos" }, { status: 400 });
   }
+
+  const src = source === "whatsapp" ? "whatsapp" : "dashboard";
 
   const [cita] = await db
     .insert(appointments)
@@ -42,10 +44,12 @@ export async function POST(req: NextRequest) {
       userId,
       title,
       clientName: clientName ?? null,
+      clientPhone: typeof clientPhone === "string" ? clientPhone : null,
       date,
       time,
       notes: notes ?? null,
       status: "scheduled",
+      source: src,
       createdAt: new Date(),
     })
     .returning();
@@ -53,7 +57,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(cita, { status: 201 });
 }
 
-export async function PATCH(req: NextRequest) {
+export async function PATCH(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });

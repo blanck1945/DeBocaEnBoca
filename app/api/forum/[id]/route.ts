@@ -1,11 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { forumPosts, forumComments, user } from "@/db/schema";
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  FORUM_COMMENT_LIMIT,
+} from "@/lib/rate-limit";
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const postId = parseInt(id);
 
@@ -19,7 +25,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       id: forumComments.id,
       body: forumComments.body,
       createdAt: forumComments.createdAt,
-      authorName: user.name,
+      authorName: sql<string | null>`coalesce(${user.name}, ${forumComments.guestAuthorName})`,
       authorImage: user.image,
     })
     .from(forumComments)
@@ -30,20 +36,35 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ post, comments });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
-  if (!userId) {
-    return NextResponse.json({ error: "Debes iniciar sesión" }, { status: 401 });
-  }
+
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(
+    `forum-comment:${ip}:${userId ?? "anon"}`,
+    FORUM_COMMENT_LIMIT.max,
+    FORUM_COMMENT_LIMIT.windowMs
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const { id } = await params;
   const postId = parseInt(id);
   const body = await req.json();
-  const { content } = body;
+  const { content, guestAuthorName } = body;
 
   if (!content?.trim()) {
     return NextResponse.json({ error: "El comentario no puede estar vacío" }, { status: 400 });
+  }
+
+  const guest = typeof guestAuthorName === "string" ? guestAuthorName.trim().slice(0, 80) : "";
+  if (!userId) {
+    if (!guest) {
+      return NextResponse.json(
+        { error: "Iniciá sesión como profesional o indicá tu nombre para comentar" },
+        { status: 400 },
+      );
+    }
   }
 
   const now = new Date();
@@ -51,7 +72,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .insert(forumComments)
     .values({
       postId,
-      authorId: userId,
+      authorId: userId ?? null,
+      guestAuthorName: userId ? null : guest || null,
       body: content.trim(),
       createdAt: now,
     })

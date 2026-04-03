@@ -1,12 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { oficioProfiles, oficioCategories, neighborhoods, user, reviews } from "@/db/schema";
 import { eq, and, like, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
+import { resolveWorkCoordinates } from "@/lib/profile-work-coords";
 
-export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
+const COORDS_ERROR =
+  "Necesitamos ubicar tu zona de trabajo: elegí un barrio o completá dirección y localidad.";
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
   const categoria = searchParams.get("categoria");
   const barrio = searchParams.get("barrio");
   const q = searchParams.get("q");
@@ -52,7 +56,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(results);
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) {
@@ -68,22 +72,56 @@ export async function POST(req: NextRequest) {
 
   const primaryCategoryId = categoryIds?.find((id: number) => id !== -1) ?? null;
 
+  const parsedNb =
+    neighborhoodId != null && neighborhoodId !== "" ? parseInt(String(neighborhoodId), 10) : NaN;
+  const nbId = Number.isFinite(parsedNb) ? parsedNb : null;
+  const prov = provincia === "caba" || provincia === "pba" ? provincia : null;
+
+  const addrTrim = String(address ?? "").trim();
+  const locTrim = String(localidad ?? "").trim();
+  if (!addrTrim) {
+    return NextResponse.json(
+      { error: "La dirección de la zona de trabajo es obligatoria (CABA o PBA)." },
+      { status: 400 },
+    );
+  }
+  if (!locTrim) {
+    return NextResponse.json({ error: "La localidad es obligatoria." }, { status: 400 });
+  }
+  if (!prov) {
+    return NextResponse.json({ error: "Elegí CABA o Provincia de Buenos Aires." }, { status: 400 });
+  }
+
+  const coords = await resolveWorkCoordinates({
+    neighborhoodId: nbId,
+    address: address ?? null,
+    localidad: localidad ?? null,
+    provincia: prov,
+  });
+  if (!coords) {
+    return NextResponse.json({ error: COORDS_ERROR, code: "COORDS_REQUIRED" }, { status: 400 });
+  }
+
   const now = new Date();
   const [profile] = await db
     .insert(oficioProfiles)
     .values({
       userId,
       categoryId: primaryCategoryId,
-      neighborhoodId: neighborhoodId ?? null,
-      address: address ?? null,
-      provincia: provincia ?? null,
-      localidad: localidad ?? null,
+      neighborhoodId: nbId,
+      address: addrTrim,
+      provincia: prov,
+      localidad: locTrim,
       bio: bio ?? null,
       phone: phone ?? null,
       whatsapp: whatsapp ?? null,
       instagram: instagram ?? null,
       yearsExperience: yearsExperience ?? null,
       status: "pending",
+      workLatitude: coords.workLatitude,
+      workLongitude: coords.workLongitude,
+      geocodedAt: coords.geocodedAt,
+      geocodeSource: coords.geocodeSource,
       createdAt: now,
       updatedAt: now,
     })

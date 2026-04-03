@@ -9,6 +9,10 @@ type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   profiles?: ProfileResult[];
+  /** Enlace a /buscar con los mismos criterios que la última búsqueda por herramienta */
+  buscarHref?: string | null;
+  /** Parámetros de búsqueda ya resueltos (misma forma que /buscar), para transparencia */
+  resolvedSearch?: Record<string, string> | null;
 };
 
 const SUGGESTIONS = [
@@ -66,7 +70,13 @@ export default function FloatingChatWidget() {
       setApiMessages(data.messages);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: data.response, profiles: data.profiles ?? undefined },
+        {
+          role: "assistant",
+          content: data.response,
+          profiles: data.profiles ?? undefined,
+          buscarHref: data.buscarHref ?? undefined,
+          resolvedSearch: data.resolvedSearch ?? undefined,
+        },
       ]);
     } catch {
       setMessages((prev) => [...prev, { role: "assistant", content: "No pude conectarme. Intentá de nuevo." }]);
@@ -81,7 +91,15 @@ export default function FloatingChatWidget() {
   }
 
   return (
-    <div style={{ position: "fixed", bottom: "1.5rem", right: "1.5rem", zIndex: 200 }}>
+    <div
+      style={{
+        position: "fixed",
+        bottom: "1.5rem",
+        right: "1.5rem",
+        /* Por encima de capas Leaflet (paneles ~400–800) y otros fixed de la UI */
+        zIndex: 10000,
+      }}
+    >
       {/* Chat panel */}
       {open && (
         <div
@@ -190,6 +208,22 @@ export default function FloatingChatWidget() {
                 >
                   {msg.content}
                 </div>
+                {msg.role === "assistant" && msg.resolvedSearch && Object.keys(msg.resolvedSearch).length > 0 && (
+                  <div
+                    style={{
+                      maxWidth: "85%",
+                      fontSize: "0.65rem",
+                      color: "var(--gray-500)",
+                      lineHeight: 1.35,
+                      paddingLeft: "0.125rem",
+                    }}
+                  >
+                    Búsqueda:{" "}
+                    {Object.entries(msg.resolvedSearch)
+                      .map(([k, v]) => `${k}=${v}`)
+                      .join(" · ")}
+                  </div>
+                )}
 
                 {msg.profiles && msg.profiles.length > 0 && (
                   <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "0.375rem" }}>
@@ -221,7 +255,48 @@ export default function FloatingChatWidget() {
                         <StarRating rating={p.avgRating} />
                       </Link>
                     ))}
+                    {msg.buscarHref && (
+                      <Link
+                        href={msg.buscarHref}
+                        onClick={() => setOpen(false)}
+                        style={{
+                          display: "block",
+                          textAlign: "center",
+                          padding: "0.45rem 0.65rem",
+                          fontSize: "0.8125rem",
+                          fontWeight: 600,
+                          color: "var(--blue-700)",
+                          textDecoration: "none",
+                          borderRadius: 8,
+                          border: "1.5px dashed var(--blue-200)",
+                          background: "var(--blue-50)",
+                        }}
+                      >
+                        Ver todos en /buscar
+                      </Link>
+                    )}
                   </div>
+                )}
+                {(!msg.profiles || msg.profiles.length === 0) && msg.buscarHref && (
+                  <Link
+                    href={msg.buscarHref}
+                    onClick={() => setOpen(false)}
+                    style={{
+                      display: "block",
+                      maxWidth: "85%",
+                      textAlign: "center",
+                      padding: "0.45rem 0.65rem",
+                      fontSize: "0.8125rem",
+                      fontWeight: 600,
+                      color: "var(--blue-700)",
+                      textDecoration: "none",
+                      borderRadius: 8,
+                      border: "1.5px dashed var(--blue-200)",
+                      background: "var(--blue-50)",
+                    }}
+                  >
+                    Abrir búsqueda con estos filtros
+                  </Link>
                 )}
               </div>
             ))}

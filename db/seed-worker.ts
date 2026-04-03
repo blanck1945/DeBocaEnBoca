@@ -2,15 +2,12 @@
  * seed-worker.ts
  * Crea un profesional de prueba listo para usar.
  * Correr: npm run db:seed-worker
+ *
+ * Misma DB que la app (`./index`): Turso o SQLite local según TURSO_DATABASE_URL.
  */
-import "dotenv/config";
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
+import "./load-env";
+import { db } from "./index";
 import { user, account, oficioProfiles, reviews } from "./schema";
-
-const sqlite = new Database(process.env.DB_PATH ?? "jojolan.db");
-sqlite.pragma("foreign_keys = ON");
-const db = drizzle(sqlite);
 
 const USER_ID = "worker-test-001";
 const EMAIL = "carlos@bocaaboca.com";
@@ -53,6 +50,9 @@ async function run() {
     userId: USER_ID,
     categoryId: 1,
     neighborhoodId: 22,
+    address: "Av. Santa Fe 3200, Palermo, CABA",
+    localidad: "Palermo",
+    provincia: "caba",
     bio: "Plomero matriculado con más de 12 años de experiencia en CABA. Especializado en destapes, instalaciones sanitarias completas y reparaciones urgentes. Garantía escrita en todos los trabajos.",
     phone: "011 4567-8901",
     whatsapp: "+54 9 11 2345-6789",
@@ -83,15 +83,10 @@ async function run() {
   ];
 
   for (const r of reviewsData) {
-    await db.insert(user).values({
-      id: r.id, name: r.name, email: r.email,
-      emailVerified: true, image: null, role: "user",
-      createdAt: now, updatedAt: now,
-    }).onConflictDoNothing();
-
     await db.insert(reviews).values({
       oficioProfileId: profile.id,
-      authorId: r.id,
+      authorId: null,
+      guestName: r.name,
       rating: r.rating,
       comment: r.comment,
       createdAt: now,

@@ -52,7 +52,7 @@ export default function RegistroPage() {
               marginBottom: "0.5rem",
             }}
           >
-            De Boca en Boca
+            Boca a Boca
           </Link>
           <p style={{ color: "var(--gray-500)", fontSize: "0.9375rem" }}>
             Creá tu cuenta gratuita

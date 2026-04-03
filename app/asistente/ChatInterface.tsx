@@ -9,6 +9,8 @@ type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   profiles?: ProfileResult[];
+  buscarHref?: string | null;
+  resolvedSearch?: Record<string, string> | null;
 };
 
 const SUGGESTIONS = [
@@ -120,7 +122,13 @@ export default function ChatInterface() {
       setApiMessages(data.messages);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: data.response, profiles: data.profiles ?? undefined },
+        {
+          role: "assistant",
+          content: data.response,
+          profiles: data.profiles ?? undefined,
+          buscarHref: data.buscarHref ?? undefined,
+          resolvedSearch: data.resolvedSearch ?? undefined,
+        },
       ]);
     } catch {
       setMessages((prev) => [
@@ -196,6 +204,22 @@ export default function ChatInterface() {
             >
               {msg.content}
             </div>
+            {msg.role === "assistant" && msg.resolvedSearch && Object.keys(msg.resolvedSearch).length > 0 && (
+              <div
+                style={{
+                  maxWidth: "75%",
+                  fontSize: "0.75rem",
+                  color: "var(--gray-500)",
+                  lineHeight: 1.4,
+                  paddingLeft: "0.25rem",
+                }}
+              >
+                Búsqueda:{" "}
+                {Object.entries(msg.resolvedSearch)
+                  .map(([k, v]) => `${k}=${v}`)
+                  .join(" · ")}
+              </div>
+            )}
 
             {msg.profiles && msg.profiles.length > 0 && (
               <div
@@ -210,7 +234,47 @@ export default function ChatInterface() {
                 {msg.profiles.map((p) => (
                   <ProfileCard key={p.id} profile={p} />
                 ))}
+                {msg.buscarHref && (
+                  <Link
+                    href={msg.buscarHref}
+                    style={{
+                      gridColumn: "1 / -1",
+                      display: "block",
+                      textAlign: "center",
+                      padding: "0.5rem 0.75rem",
+                      fontSize: "0.875rem",
+                      fontWeight: 600,
+                      color: "var(--blue-700)",
+                      textDecoration: "none",
+                      borderRadius: 10,
+                      border: "1.5px dashed var(--blue-200)",
+                      background: "var(--blue-50)",
+                    }}
+                  >
+                    Ver todos en /buscar
+                  </Link>
+                )}
               </div>
+            )}
+            {(!msg.profiles || msg.profiles.length === 0) && msg.buscarHref && (
+              <Link
+                href={msg.buscarHref}
+                style={{
+                  maxWidth: "75%",
+                  display: "block",
+                  textAlign: "center",
+                  padding: "0.5rem 0.75rem",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  color: "var(--blue-700)",
+                  textDecoration: "none",
+                  borderRadius: 10,
+                  border: "1.5px dashed var(--blue-200)",
+                  background: "var(--blue-50)",
+                }}
+              >
+                Abrir búsqueda con estos filtros
+              </Link>
             )}
           </div>
         ))}

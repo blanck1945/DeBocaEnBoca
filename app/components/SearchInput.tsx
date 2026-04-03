@@ -2,23 +2,30 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useOptionalBuscarCompare } from "@/app/buscar/BuscarCompareContext";
 
 type Props = {
   defaultValue?: string;
-  categorias?: string;
-  barrio?: string;
-  minRating?: string;
+  /** Resto de query params a preservar al buscar por texto */
+  baseParams: Record<string, string | undefined>;
 };
 
-export default function SearchInput({ defaultValue = "", categorias, barrio, minRating }: Props) {
+export default function SearchInput({ defaultValue = "", baseParams }: Props) {
   const [value, setValue] = useState(defaultValue);
   const router = useRouter();
+  const compareCtx = useOptionalBuscarCompare();
 
   function navigate(q: string) {
     const params = new URLSearchParams();
-    if (categorias) params.set("categorias", categorias);
-    if (barrio) params.set("barrio", barrio);
-    if (minRating) params.set("minRating", minRating);
+    for (const [k, v] of Object.entries(baseParams)) {
+      if (k === "q" || k === "page" || k === "compare") continue;
+      if (v != null && v !== "") params.set(k, v);
+    }
+    if (compareCtx && compareCtx.ids.length > 0) {
+      params.set("compare", compareCtx.ids.join(","));
+    } else if (baseParams.compare) {
+      params.set("compare", baseParams.compare);
+    }
     if (q.trim()) params.set("q", q.trim());
     router.push(`/buscar?${params.toString()}`);
   }

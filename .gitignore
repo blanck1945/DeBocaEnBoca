@@ -17,7 +17,14 @@ public/uploads/
 .env.local
 .env*.local
 
+# IDE / local
+.cursor/
+
+# build output (vinext)
+dist/
+
 # misc
 .DS_Store
 *.pem
 npm-debug.log*
+.claude/

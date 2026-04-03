@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { db } from "@/db";
 import { forumPosts, forumComments, user, oficioProfiles, oficioCategories, neighborhoods } from "@/db/schema";
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import CommentForm from "@/app/components/CommentForm";
 
@@ -71,7 +71,7 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
       id: forumComments.id,
       body: forumComments.body,
       createdAt: forumComments.createdAt,
-      authorName: user.name,
+      authorName: sql<string | null>`coalesce(${user.name}, ${forumComments.guestAuthorName})`,
     })
     .from(forumComments)
     .leftJoin(user, eq(forumComments.authorId, user.id))
@@ -245,7 +245,7 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
         <h3 style={{ fontWeight: 700, fontSize: "1rem", color: "var(--blue-950)", marginBottom: "1rem" }}>
           Dejá una respuesta
         </h3>
-        <CommentForm postId={postId} />
+        <CommentForm postId={postId} loggedIn={!!session} />
       </div>
     </div>
   );

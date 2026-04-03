@@ -1,9 +1,19 @@
-import { NextRequest, NextResponse } from "next/server";
+/**
+ * Asistente de chat: el mensaje del usuario se envía a Claude (Haiku) con tools.
+ * Cuando el modelo invoca `buscar_profesionales`, los argumentos del tool son el
+ * "intent" de búsqueda; el servidor los convierte en {@link BuscarSearchParams}
+ * (resolviendo slugs o nombres) y ejecuta {@link queryBuscarResults} — misma lógica que /buscar.
+ */
+import { NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages";
 import { db } from "@/db";
-import { oficioProfiles, oficioCategories, neighborhoods, user } from "@/db/schema";
-import { eq, and, like, or, desc } from "drizzle-orm";
+import { oficioCategories, neighborhoods } from "@/db/schema";
+import { asc, eq, like } from "drizzle-orm";
+import { queryBuscarResults } from "@/lib/buscar-query";
+import type { BuscarSearchParams } from "@/lib/buscar-params";
+import { buscarParamsRecord } from "@/lib/buscar-params";
+import { buildBuscarHref } from "@/lib/buscar-url";
 
 export type ProfileResult = {
   id: number;
@@ -16,81 +26,95 @@ export type ProfileResult = {
   bio: string | null;
 };
 
-async function buscarProfesionales(args: {
+/** Argumentos del tool `buscar_profesionales` (JSON del LLM). Preferir *_slug si coinciden con el catálogo del system prompt. */
+export type ToolBuscarInput = {
   categoria?: string;
   barrio?: string;
+  /** Slug de categoría en DB (ej. plomeria). Tiene prioridad sobre `categoria`. */
+  categoria_slug?: string;
+  /** Slug de barrio en DB (ej. palermo). Tiene prioridad sobre `barrio`. */
+  barrio_slug?: string;
   query?: string;
   ordenar_por?: "rating" | "reviews";
-}): Promise<ProfileResult[]> {
-  const conditions: ReturnType<typeof eq>[] = [eq(oficioProfiles.status, "approved")];
+};
 
-  if (args.categoria) {
+function compactBuscarParamsForResponse(p: BuscarSearchParams): Record<string, string> | null {
+  const r = buscarParamsRecord(p);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (v !== undefined && v !== "") out[k] = v;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+async function resolveToolArgsToBuscarParams(args: ToolBuscarInput): Promise<BuscarSearchParams> {
+  const params: BuscarSearchParams = {};
+  if (args.query?.trim()) params.q = args.query.trim();
+  if (args.ordenar_por === "reviews") params.sort = "reviews";
+
+  const slugCat = args.categoria_slug?.trim();
+  if (slugCat) {
+    const cat = await db.query.oficioCategories.findFirst({
+      where: eq(oficioCategories.slug, slugCat),
+    });
+    if (cat) params.categorias = cat.slug;
+  }
+  if (!params.categorias && args.categoria?.trim()) {
     const cat = await db.query.oficioCategories.findFirst({
       where: like(oficioCategories.name, `%${args.categoria}%`),
     });
-    if (cat) conditions.push(eq(oficioProfiles.categoryId, cat.id));
+    if (cat) params.categorias = cat.slug;
   }
 
-  if (args.barrio) {
+  const slugNb = args.barrio_slug?.trim();
+  if (slugNb) {
+    const nb = await db.query.neighborhoods.findFirst({
+      where: eq(neighborhoods.slug, slugNb),
+    });
+    if (nb) params.barrios = nb.slug;
+  }
+  if (!params.barrios && args.barrio?.trim()) {
     const nb = await db.query.neighborhoods.findFirst({
       where: like(neighborhoods.name, `%${args.barrio}%`),
     });
-    if (nb) conditions.push(eq(oficioProfiles.neighborhoodId, nb.id));
+    if (nb) params.barrios = nb.slug;
   }
 
-  const orderBy = args.ordenar_por === "reviews"
-    ? desc(oficioProfiles.reviewCount)
-    : desc(oficioProfiles.avgRating);
+  return params;
+}
 
-  let results = await db
-    .select({
-      id: oficioProfiles.id,
-      bio: oficioProfiles.bio,
-      avgRating: oficioProfiles.avgRating,
-      reviewCount: oficioProfiles.reviewCount,
-      userName: user.name,
-      categoryName: oficioCategories.name,
-      categoryIcon: oficioCategories.icon,
-      neighborhoodName: neighborhoods.name,
-    })
-    .from(oficioProfiles)
-    .leftJoin(user, eq(oficioProfiles.userId, user.id))
-    .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
-    .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
-    .where(and(...conditions))
-    .orderBy(orderBy)
-    .limit(6);
+function rowToProfileResult(
+  row: Awaited<ReturnType<typeof queryBuscarResults>>[number],
+): ProfileResult {
+  return {
+    id: row.id,
+    userName: row.userName,
+    categoryName: row.categoryName,
+    categoryIcon: row.categoryIcon,
+    neighborhoodName: row.neighborhoodName,
+    avgRating: row.avgRating,
+    reviewCount: row.reviewCount,
+    bio: row.bio,
+  };
+}
 
-  if (args.query && results.length === 0) {
-    results = await db
-      .select({
-        id: oficioProfiles.id,
-        bio: oficioProfiles.bio,
-        avgRating: oficioProfiles.avgRating,
-        reviewCount: oficioProfiles.reviewCount,
-        userName: user.name,
-        categoryName: oficioCategories.name,
-        categoryIcon: oficioCategories.icon,
-        neighborhoodName: neighborhoods.name,
-      })
-      .from(oficioProfiles)
-      .leftJoin(user, eq(oficioProfiles.userId, user.id))
-      .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
-      .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
-      .where(
-        and(
-          eq(oficioProfiles.status, "approved"),
-          or(
-            like(user.name, `%${args.query}%`),
-            like(oficioProfiles.bio, `%${args.query}%`),
-          )
-        )
-      )
-      .orderBy(orderBy)
-      .limit(6);
+async function buscarProfesionales(args: ToolBuscarInput): Promise<{
+  profiles: ProfileResult[];
+  paramsForHref: BuscarSearchParams;
+}> {
+  const params = await resolveToolArgsToBuscarParams(args);
+  let rows = await queryBuscarResults(params);
+  let paramsForHref: BuscarSearchParams = params;
+
+  if (rows.length === 0 && args.query?.trim()) {
+    const qOnly: BuscarSearchParams = { q: args.query.trim() };
+    if (args.ordenar_por === "reviews") qOnly.sort = "reviews";
+    rows = await queryBuscarResults(qOnly);
+    paramsForHref = qOnly;
   }
 
-  return results;
+  const profiles = rows.slice(0, 6).map(rowToProfileResult);
+  return { profiles, paramsForHref };
 }
 
 async function listarCategorias() {
@@ -98,23 +122,51 @@ async function listarCategorias() {
 }
 
 async function listarBarrios() {
-  return db.select({ name: neighborhoods.name }).from(neighborhoods).orderBy(neighborhoods.name);
+  return db.select({ name: neighborhoods.name }).from(neighborhoods).orderBy(asc(neighborhoods.name));
+}
+
+/** Bloque añadido al system prompt: slugs reales para que el modelo use categoria_slug / barrio_slug. */
+async function buildSlugCatalogBlock(): Promise<string> {
+  const cats = await db
+    .select({ slug: oficioCategories.slug, name: oficioCategories.name })
+    .from(oficioCategories)
+    .orderBy(asc(oficioCategories.name));
+  const nbs = await db
+    .select({ slug: neighborhoods.slug, name: neighborhoods.name })
+    .from(neighborhoods)
+    .orderBy(asc(neighborhoods.name));
+  const catCsv = cats.map((c) => `${c.slug} (${c.name})`).join(", ");
+  const nbCsv = nbs.map((n) => `${n.slug} (${n.name})`).join(", ");
+  return `
+
+Catálogo de slugs (usá categoria_slug y barrio_slug en buscar_profesionales cuando puedas; coinciden con /buscar):
+- Categorías: ${catCsv}
+- Barrios: ${nbCsv}`;
 }
 
 const tools: Anthropic.Tool[] = [
   {
     name: "buscar_profesionales",
-    description: "Busca profesionales de oficios en la base de datos. Podés filtrar por categoría, barrio de CABA, texto libre, y ordenar los resultados.",
+    description:
+      "Busca profesionales de oficios en la base de datos. Podés filtrar por categoría, barrio, texto libre y orden. Preferí categoria_slug y barrio_slug del catálogo del system prompt cuando sepas el slug exacto.",
     input_schema: {
       type: "object" as const,
       properties: {
+        categoria_slug: {
+          type: "string",
+          description: "Slug de categoría en la plataforma (ej. plomeria). Preferible a categoria si lo conocés.",
+        },
+        barrio_slug: {
+          type: "string",
+          description: "Slug de barrio (ej. palermo). Preferible a barrio si lo conocés.",
+        },
         categoria: {
           type: "string",
-          description: "Tipo de oficio, ej: 'Plomería', 'Electricidad', 'Pintura'. Opcional.",
+          description: "Nombre de oficio aproximado si no tenés slug, ej: 'Plomería', 'Electricidad'. Opcional.",
         },
         barrio: {
           type: "string",
-          description: "Barrio de CABA, ej: 'Palermo', 'Belgrano', 'Caballito'. Opcional.",
+          description: "Nombre de barrio aproximado si no tenés slug, ej: 'Palermo'. Opcional.",
         },
         query: {
           type: "string",
@@ -140,7 +192,7 @@ const tools: Anthropic.Tool[] = [
   },
 ];
 
-const SYSTEM_PROMPT = `Sos el asistente de búsqueda de "De Boca en Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
+const SYSTEM_PROMPT_BASE = `Sos el asistente de búsqueda de "Boca a Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
 Tu misión es ayudar a los vecinos a encontrar el profesional que necesitan, con el mismo criterio con el que un vecino recomendaría a alguien de confianza.
 
 Reglas:
@@ -155,7 +207,7 @@ Reglas:
 - No inventes datos. Solo mostrá lo que devuelvan las herramientas.
 - Sé conciso. El usuario está viendo las cards de los profesionales, no necesitás repetir toda la información.`;
 
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json(
       { error: "ANTHROPIC_API_KEY no configurada en el servidor" },
@@ -175,18 +227,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Mensaje vacío" }, { status: 400 });
   }
 
+  const systemPrompt = SYSTEM_PROMPT_BASE + (await buildSlugCatalogBlock());
+
   const currentMessages: MessageParam[] = [
     ...prevMessages,
     { role: "user", content: message },
   ];
 
   let foundProfiles: ProfileResult[] = [];
+  let lastBuscarParamsForHref: BuscarSearchParams | null = null;
 
   while (true) {
     const response = await client.messages.create({
       model: "claude-haiku-4-5-20251001",
       max_tokens: 1024,
-      system: SYSTEM_PROMPT,
+      system: systemPrompt,
       tools,
       messages: currentMessages,
     });
@@ -200,10 +255,20 @@ export async function POST(req: NextRequest) {
         { role: "assistant", content: reply },
       ];
 
+      const buscarHref =
+        lastBuscarParamsForHref != null
+          ? buildBuscarHref(buscarParamsRecord(lastBuscarParamsForHref), {})
+          : null;
+
+      const resolvedSearch =
+        lastBuscarParamsForHref != null ? compactBuscarParamsForResponse(lastBuscarParamsForHref) : null;
+
       return NextResponse.json({
         response: reply,
         profiles: foundProfiles.length > 0 ? foundProfiles : null,
         messages: updatedMessages,
+        buscarHref,
+        resolvedSearch,
       });
     }
 
@@ -220,10 +285,11 @@ export async function POST(req: NextRequest) {
 
         try {
           if (block.name === "buscar_profesionales") {
-            const profiles = await buscarProfesionales(
-              block.input as { categoria?: string; barrio?: string; query?: string; ordenar_por?: "rating" | "reviews" }
+            const { profiles, paramsForHref } = await buscarProfesionales(
+              block.input as ToolBuscarInput,
             );
             foundProfiles = profiles;
+            lastBuscarParamsForHref = paramsForHref;
             result = profiles;
           } else if (block.name === "listar_categorias") {
             result = await listarCategorias();
