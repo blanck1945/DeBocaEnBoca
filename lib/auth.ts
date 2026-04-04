@@ -55,5 +55,24 @@ export const auth = betterAuth({
     },
   },
   plugins: [bearer()],
-  trustedOrigins: ["debocaaboca://", "debocaenboca://", "exp://"],
+  baseURL:
+    process.env.BETTER_AUTH_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    undefined,
+  trustedOrigins: [
+    "debocaaboca://",
+    "debocaenboca://",
+    "exp://",
+    ...(function originsFromEnv(): string[] {
+      const raw =
+        process.env.BETTER_AUTH_URL?.trim() ||
+        process.env.NEXT_PUBLIC_APP_URL?.trim();
+      if (!raw) return [];
+      try {
+        return [new URL(raw).origin];
+      } catch {
+        return [];
+      }
+    })(),
+  ],
 });

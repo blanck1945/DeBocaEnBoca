@@ -11,6 +11,8 @@ import { cloudflare } from "@cloudflare/vite-plugin";
  * con condición `react-server` (esbuild) si el bundle lo usa; si React va inlined, no hace nada.
  */
 export default defineConfig({
+  /** Permite `import.meta.env.NEXT_PUBLIC_*` en el cliente (misma convención que Next). */
+  envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   plugins: [
     vinext(),
     cloudflare({
