@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vinext dev",
     "build": "vinext build",
+    "deploy": "vinext deploy",
     "start": "vinext start",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
@@ -55,6 +56,7 @@
     "vinext": "^0.0.36"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.31.0",
     "@tailwindcss/postcss": "^4.2.2",
     "@types/leaflet": "^1.9.21",
     "@types/node": "^25.5.0",
@@ -67,6 +69,7 @@
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
-    "vite": "^8.0.3"
+    "vite": "^8.0.3",
+    "wrangler": "^4.80.0"
   }
 }
