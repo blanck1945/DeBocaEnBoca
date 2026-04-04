@@ -2,9 +2,12 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { db } from "@/db";
 import { forumPosts, user } from "@/db/schema";
-import { eq, desc, or, like, and } from "drizzle-orm";
+import { eq, desc, or, like, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import ForumSearchInput from "@/app/components/ForumSearchInput";
+import ForumPostLikeButton from "@/app/components/ForumPostLikeButton";
+import ForumPostFavoriteButton from "@/app/components/ForumPostFavoriteButton";
+import { forumBodyToPlainExcerpt } from "@/lib/forum-html";
 
 function timeAgo(date: Date): string {
   const secs = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -21,6 +24,7 @@ export default async function ForoPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const session = await auth.api.getSession({ headers: await headers() });
+  const uid = session?.user?.id ?? null;
   const { q } = await searchParams;
 
   const posts = await db
@@ -28,7 +32,15 @@ export default async function ForoPage({
       id: forumPosts.id,
       title: forumPosts.title,
       body: forumPosts.body,
+      bodyFormat: forumPosts.bodyFormat,
       commentCount: forumPosts.commentCount,
+      likeCount: forumPosts.likeCount,
+      likedByMe: uid
+        ? sql<boolean>`(select 1 from forum_post_likes where post_id = ${forumPosts.id} and user_id = ${uid} limit 1) is not null`
+        : sql<boolean>`false`,
+      favoritedByMe: uid
+        ? sql<boolean>`(select 1 from forum_post_favorites where post_id = ${forumPosts.id} and user_id = ${uid} limit 1) is not null`
+        : sql<boolean>`false`,
       createdAt: forumPosts.createdAt,
       authorName: user.name,
       guestAuthorName: forumPosts.guestAuthorName,
@@ -187,9 +199,8 @@ export default async function ForoPage({
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           {posts.map((post) => (
-            <Link
+            <div
               key={post.id}
-              href={`/foro/${post.id}`}
               className="forum-row"
               style={{
                 display: "flex",
@@ -199,12 +210,19 @@ export default async function ForoPage({
                 background: "#fff",
                 border: "1.5px solid var(--gray-200)",
                 borderRadius: 12,
-                textDecoration: "none",
                 gap: "1rem",
                 boxShadow: "0 1px 4px rgba(0,0,0,0.04)",
               }}
             >
-              <div style={{ flex: 1 }}>
+              <Link
+                href={`/foro/${post.id}`}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  textDecoration: "none",
+                  color: "inherit",
+                }}
+              >
                 <p style={{ fontWeight: 700, fontSize: "1rem", color: "var(--blue-950)", marginBottom: "0.375rem" }}>
                   {post.title}
                 </p>
@@ -219,14 +237,37 @@ export default async function ForoPage({
                     overflow: "hidden",
                   }}
                 >
-                  {post.body}
+                  {forumBodyToPlainExcerpt(post.body, 180, post.bodyFormat)}
                 </p>
                 <p style={{ fontSize: "0.8125rem", color: "var(--gray-400)", marginTop: "0.5rem" }}>
                   Por <strong style={{ color: "var(--gray-600)" }}>{post.authorName ?? post.guestAuthorName ?? "Anónimo"}</strong>{" "}
                   · {timeAgo(post.createdAt)}
                 </p>
-              </div>
-              <div style={{ flexShrink: 0, textAlign: "right" }}>
+              </Link>
+              <div
+                style={{
+                  flexShrink: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "flex-end",
+                  gap: "0.5rem",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "0.35rem" }}>
+                  <ForumPostLikeButton
+                    postId={post.id}
+                    initialCount={post.likeCount ?? 0}
+                    initialLiked={!!post.likedByMe}
+                    loggedIn={!!uid}
+                    compact
+                  />
+                  <ForumPostFavoriteButton
+                    postId={post.id}
+                    initialFavorited={!!post.favoritedByMe}
+                    loggedIn={!!uid}
+                    compact
+                  />
+                </div>
                 <span
                   style={{
                     display: "inline-flex",
@@ -243,7 +284,7 @@ export default async function ForoPage({
                   💬 {post.commentCount ?? 0}
                 </span>
               </div>
-            </Link>
+            </div>
           ))}
         </div>
       )}

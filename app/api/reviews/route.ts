@@ -12,6 +12,7 @@ import {
   rateLimitResponse,
   REVIEW_POST_LIMIT,
 } from "@/lib/rate-limit";
+import { assertContentPolicyAllowed } from "@/lib/forum-content-policy";
 import { randomUUID } from "crypto";
 
 export async function GET(req: Request) {
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
   const userId = session?.user?.id ?? null;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit(
+  const rl = await checkRateLimit(
     `post-review:${ip}:${userId ?? "anon"}`,
     REVIEW_POST_LIMIT.max,
     REVIEW_POST_LIMIT.windowMs
@@ -79,6 +80,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Ingresá tu email para confirmar la reseña" }, { status: 400 });
   }
 
+  const commentStr = typeof comment === "string" ? comment.trim() : "";
+  const jobDescStr = typeof jobDescription === "string" ? jobDescription.trim() : "";
+  const timeTakenStr = typeof timeTaken === "string" ? timeTaken.trim() : "";
+  const bodyParts = [commentStr, jobDescStr, timeTakenStr].filter((s) => s.length > 0);
+  const policyBody = bodyParts.length > 0 ? bodyParts.join("\n") : " ";
+
+  const contentPolicy = assertContentPolicyAllowed({
+    body: policyBody,
+    guestName: isGuest ? (guestName?.trim() ?? "") : null,
+  });
+  if (!contentPolicy.ok) {
+    return NextResponse.json(
+      { error: contentPolicy.message, code: contentPolicy.code },
+      { status: 400 },
+    );
+  }
+
   const now = new Date();
 
   // Determine status
@@ -88,7 +106,7 @@ export async function POST(req: Request) {
   if (isGuest) {
     status = "pending_verification";
     verificationToken = randomUUID();
-  } else if (rating <= 2 && !comment?.trim()) {
+  } else if (rating <= 2 && !commentStr) {
     status = "pending_moderation";
   } else {
     status = "published";
@@ -101,9 +119,9 @@ export async function POST(req: Request) {
       authorId: userId ?? null,
       guestName: isGuest ? (guestName?.trim() || null) : null,
       rating,
-      comment: comment ?? null,
-      jobDescription: jobDescription ?? null,
-      timeTaken: timeTaken ?? null,
+      comment: commentStr || null,
+      jobDescription: jobDescStr || null,
+      timeTaken: timeTakenStr || null,
       photos: photos ? JSON.stringify(photos) : null,
       scorePuntualidad: scorePuntualidad ?? null,
       scoreCalidad: scoreCalidad ?? null,

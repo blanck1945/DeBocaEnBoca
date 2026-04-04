@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { getDashboardContext } from "@/lib/dashboard-data";
+import { assertProfessionalDashboardOrRedirect } from "@/lib/dashboard-roles";
 import { db } from "@/db";
 import { reviews, user } from "@/db/schema";
 import { eq, desc } from "drizzle-orm";
@@ -14,8 +13,7 @@ function timeAgo(date: Date): string {
 }
 
 export default async function ResenasPage() {
-  const ctx = await getDashboardContext();
-  if (!ctx) redirect("/login");
+  const ctx = await assertProfessionalDashboardOrRedirect();
 
   const profile = ctx.profile;
 

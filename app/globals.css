@@ -280,3 +280,93 @@ body {
   color: var(--gray-800);
   white-space: normal;
 }
+
+/* Foro: editor TipTap */
+.forum-rich-text__editor.ProseMirror {
+  outline: none;
+  min-height: 120px;
+}
+
+.forum-rich-text__editor.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--gray-400);
+  pointer-events: none;
+  height: 0;
+}
+
+.forum-rich-text__editor.ProseMirror p {
+  margin: 0.4em 0;
+}
+
+.forum-rich-text__editor.ProseMirror h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 0.6em 0 0.35em;
+}
+
+.forum-rich-text__editor.ProseMirror h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0.6em 0 0.35em;
+}
+
+.forum-rich-text__editor.ProseMirror ul,
+.forum-rich-text__editor.ProseMirror ol {
+  padding-left: 1.35rem;
+  margin: 0.4em 0;
+}
+
+.forum-rich-text__editor.ProseMirror blockquote {
+  border-left: 3px solid var(--gray-300);
+  margin: 0.5em 0;
+  padding-left: 0.75rem;
+  color: var(--gray-600);
+}
+
+.forum-rich-text__editor.ProseMirror a {
+  color: var(--blue-600);
+  text-decoration: underline;
+}
+
+/* Foro: cuerpo HTML ya sanitizado en servidor */
+.forum-body-html {
+  font-size: 1rem;
+  color: var(--gray-700);
+  line-height: 1.75;
+}
+
+.forum-body-html p {
+  margin: 0.5em 0;
+}
+
+.forum-body-html h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0.75em 0 0.4em;
+  color: var(--gray-900);
+}
+
+.forum-body-html h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0.65em 0 0.35em;
+}
+
+.forum-body-html ul,
+.forum-body-html ol {
+  padding-left: 1.35rem;
+  margin: 0.5em 0;
+}
+
+.forum-body-html blockquote {
+  border-left: 3px solid var(--gray-300);
+  margin: 0.6em 0;
+  padding-left: 0.85rem;
+  color: var(--gray-600);
+}
+
+.forum-body-html a {
+  color: var(--blue-600);
+  text-decoration: underline;
+}

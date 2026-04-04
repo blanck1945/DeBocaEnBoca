@@ -17,12 +17,18 @@ export default function RegistroPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const { error: err } = await signUp.email({ name, email, password, callbackURL: "/buscar" });
+    const { error: err } = await signUp.email({
+      name,
+      email,
+      password,
+      callbackURL: "/foro",
+      role: "user",
+    });
     if (err) {
       setError(err.message ?? "Error al crear la cuenta");
       setLoading(false);
     } else {
-      router.push("/buscar");
+      router.push("/foro");
       router.refresh();
     }
   }
@@ -52,10 +58,10 @@ export default function RegistroPage() {
               marginBottom: "0.5rem",
             }}
           >
-            Boca a Boca
+            De boca a boca
           </Link>
           <p style={{ color: "var(--gray-500)", fontSize: "0.9375rem" }}>
-            Creá tu cuenta gratuita
+            Cuenta de vecino (foro, favoritos, reseñas)
           </p>
         </div>
 
@@ -135,6 +141,12 @@ export default function RegistroPage() {
             {loading ? "Creando cuenta..." : "Crear cuenta"}
           </button>
 
+          <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--gray-500)", margin: 0 }}>
+            ¿Sos profesional?{" "}
+            <Link href="/registro/profesional" style={{ color: "var(--blue-600)", fontWeight: 600 }}>
+              Registrate como oficio
+            </Link>
+          </p>
           <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--gray-500)", margin: 0 }}>
             ¿Ya tenés cuenta?{" "}
             <Link href="/login" style={{ color: "var(--blue-600)", fontWeight: 600 }}>

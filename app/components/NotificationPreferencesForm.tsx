@@ -61,7 +61,7 @@ export default function NotificationPreferencesForm() {
       <label style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", cursor: "pointer" }}>
         <input type="checkbox" checked={emailMarketing} onChange={(e) => setEmailMarketing(e.target.checked)} style={{ marginTop: 4 }} />
         <span style={{ fontSize: "0.9375rem", color: "var(--gray-700)" }}>
-          Ofertas y novedades de Boca a Boca (marketing).
+          Ofertas y novedades de De boca a boca (marketing).
         </span>
       </label>
       {saved && <p style={{ color: "#059669", fontSize: "0.875rem", margin: 0 }}>Preferencias guardadas.</p>}

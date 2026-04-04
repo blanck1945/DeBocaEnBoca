@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "De boca a boca",
+    "slug": "debocaenboca-mobile",
+    "scheme": "debocaenboca",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router"]
+  }
+}

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import ForumRichTextEditor from "@/app/components/ForumRichTextEditor";
+import { isForumHtmlEmptyForPublish, sanitizeForumHtml } from "@/lib/forum-html";
 
 export default function CommentForm({
   postId,
@@ -13,13 +15,14 @@ export default function CommentForm({
 }) {
   const router = useRouter();
   const [content, setContent] = useState("");
+  const [editorKey, setEditorKey] = useState(0);
   const [guestAuthorName, setGuestAuthorName] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!content.trim()) return;
+    if (isForumHtmlEmptyForPublish(sanitizeForumHtml(content))) return;
     if (!loggedIn && !guestAuthorName.trim()) return;
     setStatus("loading");
     setErrorMsg("");
@@ -37,6 +40,7 @@ export default function CommentForm({
     if (res.ok) {
       setContent("");
       setGuestAuthorName("");
+      setEditorKey((k) => k + 1);
       setStatus("idle");
       router.refresh();
     } else {
@@ -47,7 +51,7 @@ export default function CommentForm({
   }
 
   const canSubmit =
-    content.trim() && (loggedIn || guestAuthorName.trim());
+    !isForumHtmlEmptyForPublish(sanitizeForumHtml(content)) && (loggedIn || guestAuthorName.trim());
 
   return (
     <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
@@ -68,24 +72,12 @@ export default function CommentForm({
           }}
         />
       )}
-      <textarea
-        rows={4}
-        placeholder="Escribí tu respuesta..."
-        value={content}
-        onChange={(e) => setContent(e.target.value)}
-        style={{
-          width: "100%",
-          padding: "0.75rem 1rem",
-          borderRadius: 10,
-          border: "1.5px solid var(--gray-200)",
-          fontSize: "0.9375rem",
-          resize: "vertical",
-          outline: "none",
-          fontFamily: "'DM Sans', sans-serif",
-          transition: "border-color 0.15s",
-        }}
-        onFocus={(e) => (e.currentTarget.style.borderColor = "var(--blue-400)")}
-        onBlur={(e) => (e.currentTarget.style.borderColor = "var(--gray-200)")}
+      <ForumRichTextEditor
+        key={editorKey}
+        defaultValue=""
+        onChange={setContent}
+        placeholder="Escribí tu respuesta…"
+        compact
       />
 
       {errorMsg && (

@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { oficioProfiles, oficioCategories, neighborhoods, user, reviews } from "@/db/schema";
-import { eq, and, like, sql } from "drizzle-orm";
+import { eq, and, like, or, asc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { resolveWorkCoordinates } from "@/lib/profile-work-coords";
+import {
+  checkRateLimit,
+  getClientIp,
+  OFICIO_POST_LIMIT,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 const COORDS_ERROR =
   "Necesitamos ubicar tu zona de trabajo: elegí un barrio o completá dirección y localidad.";
@@ -29,6 +35,18 @@ export async function GET(req: Request) {
       where: eq(neighborhoods.slug, barrio),
     });
     if (nb) conditions.push(eq(oficioProfiles.neighborhoodId, nb.id));
+  }
+
+  const qTrim = q?.trim();
+  if (qTrim) {
+    const term = `%${qTrim}%`;
+    conditions.push(
+      or(
+        like(user.name, term),
+        like(oficioProfiles.bio, term),
+        like(oficioCategories.name, term),
+      )!,
+    );
   }
 
   const results = await db
@@ -63,6 +81,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `oficio-post:${ip}:${userId}`,
+    OFICIO_POST_LIMIT.max,
+    OFICIO_POST_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   const body = await req.json();
   const { categoryIds, otroOficio, neighborhoodId, bio, phone, whatsapp, instagram, yearsExperience, address, provincia, localidad } = body;
 
@@ -70,7 +96,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Seleccioná al menos un oficio" }, { status: 400 });
   }
 
-  const primaryCategoryId = categoryIds?.find((id: number) => id !== -1) ?? null;
+  let primaryCategoryId = categoryIds?.find((id: number) => id !== -1) ?? null;
+  if (primaryCategoryId == null || Number.isNaN(primaryCategoryId)) {
+    const [fc] = await db
+      .select({ id: oficioCategories.id })
+      .from(oficioCategories)
+      .orderBy(asc(oficioCategories.id))
+      .limit(1);
+    primaryCategoryId = fc?.id ?? null;
+    if (primaryCategoryId == null) {
+      return NextResponse.json({ error: "No hay categorías en el sistema" }, { status: 500 });
+    }
+  }
 
   const parsedNb =
     neighborhoodId != null && neighborhoodId !== "" ? parseInt(String(neighborhoodId), 10) : NaN;
@@ -107,7 +144,7 @@ export async function POST(req: Request) {
     .insert(oficioProfiles)
     .values({
       userId,
-      categoryId: primaryCategoryId,
+      categoryId: primaryCategoryId!,
       neighborhoodId: nbId,
       address: addrTrim,
       provincia: prov,

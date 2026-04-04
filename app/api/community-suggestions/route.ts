@@ -5,6 +5,12 @@ import { eq, and, gte, count, inArray, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { sendCommunitySuggestionEmail } from "@/lib/email";
+import {
+  checkRateLimit,
+  COMMUNITY_SUGGEST_POST_LIMIT,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 const MAX_SUGGESTIONS_PER_DAY = 5;
 
@@ -35,6 +41,14 @@ export async function POST(req: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `community-suggest:${ip}`,
+    COMMUNITY_SUGGEST_POST_LIMIT.max,
+    COMMUNITY_SUGGEST_POST_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json().catch(() => ({}));
   const professionalName = typeof body.professionalName === "string" ? body.professionalName.trim() : "";

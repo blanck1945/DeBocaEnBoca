@@ -11,14 +11,31 @@ import {
   rateLimitResponse,
   FORUM_POST_LIMIT,
 } from "@/lib/rate-limit";
+import { assertContentPolicyAllowed } from "@/lib/forum-content-policy";
+import {
+  htmlToPlainTextForModeration,
+  isForumHtmlEmptyForPublish,
+  sanitizeForumHtml,
+} from "@/lib/forum-html";
 
 export async function GET() {
+  const session = await auth.api.getSession({ headers: await headers() });
+  const uid = session?.user?.id ?? null;
+
   const posts = await db
     .select({
       id: forumPosts.id,
       title: forumPosts.title,
       body: forumPosts.body,
+      bodyFormat: forumPosts.bodyFormat,
       commentCount: forumPosts.commentCount,
+      likeCount: forumPosts.likeCount,
+      likedByMe: uid
+        ? sql<boolean>`(select 1 from forum_post_likes where post_id = ${forumPosts.id} and user_id = ${uid} limit 1) is not null`
+        : sql<boolean>`false`,
+      favoritedByMe: uid
+        ? sql<boolean>`(select 1 from forum_post_favorites where post_id = ${forumPosts.id} and user_id = ${uid} limit 1) is not null`
+        : sql<boolean>`false`,
       createdAt: forumPosts.createdAt,
       authorName: sql<string | null>`coalesce(${user.name}, ${forumPosts.guestAuthorName})`,
       authorImage: user.image,
@@ -92,7 +109,7 @@ export async function POST(req: Request) {
   const userId = session?.user?.id ?? null;
 
   const ip = getClientIp(req);
-  const rl = checkRateLimit(
+  const rl = await checkRateLimit(
     `forum-post:${ip}:${userId ?? "anon"}`,
     FORUM_POST_LIMIT.max,
     FORUM_POST_LIMIT.windowMs
@@ -102,8 +119,28 @@ export async function POST(req: Request) {
   const body = await req.json();
   const { title, content, mentionedProfileId: explicitProfileId, guestAuthorName } = body;
 
-  if (!title?.trim() || !content?.trim()) {
+  if (!title?.trim()) {
     return NextResponse.json({ error: "Título y contenido son requeridos" }, { status: 400 });
+  }
+
+  const rawContent = typeof content === "string" ? content : "";
+  const safeBody = sanitizeForumHtml(rawContent);
+  if (isForumHtmlEmptyForPublish(safeBody)) {
+    return NextResponse.json({ error: "Título y contenido son requeridos" }, { status: 400 });
+  }
+
+  const plainBody = htmlToPlainTextForModeration(safeBody);
+
+  const policy = assertContentPolicyAllowed({
+    title: title.trim(),
+    body: plainBody,
+    guestName: userId ? null : guestAuthorName,
+  });
+  if (!policy.ok) {
+    return NextResponse.json(
+      { error: policy.message, code: policy.code },
+      { status: 400 },
+    );
   }
 
   // Resolve mentioned profile
@@ -111,7 +148,7 @@ export async function POST(req: Request) {
   if (explicitProfileId) {
     mentionedProfileId = Number(explicitProfileId);
   } else {
-    mentionedProfileId = await detectMentionedProfile(`${title} ${content}`);
+    mentionedProfileId = await detectMentionedProfile(`${title.trim()} ${plainBody}`);
   }
 
   const now = new Date();
@@ -121,7 +158,8 @@ export async function POST(req: Request) {
       authorId: userId ?? null,
       guestAuthorName: userId ? null : (guestAuthorName?.trim() || null),
       title: title.trim(),
-      body: content.trim(),
+      body: safeBody,
+      bodyFormat: "html",
       mentionedProfileId,
       createdAt: now,
       updatedAt: now,

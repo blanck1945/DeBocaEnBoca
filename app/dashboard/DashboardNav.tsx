@@ -3,10 +3,12 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import type { DashboardViewerRole } from "@/lib/dashboard-roles";
 
 const PRO_TABS = [
   { href: "/dashboard", label: "Inicio", icon: "🏠", exact: true },
   { href: "/dashboard/favoritos", label: "Favoritos", icon: "❤️" },
+  { href: "/dashboard/foro-favoritos", label: "Posts guardados", icon: "🔖" },
   { href: "/dashboard/estadisticas", label: "Estadísticas", icon: "📊" },
   { href: "/dashboard/resenas", label: "Reseñas", icon: "⭐" },
   { href: "/dashboard/menciones", label: "Menciones", icon: "💬" },
@@ -17,6 +19,7 @@ const PRO_TABS = [
 const NEIGHBOR_TABS = [
   { href: "/dashboard", label: "Inicio", icon: "🏠", exact: true },
   { href: "/dashboard/favoritos", label: "Favoritos", icon: "❤️" },
+  { href: "/dashboard/foro-favoritos", label: "Posts guardados", icon: "🔖" },
   { href: "/dashboard/mis-resenas", label: "Mis reseñas", icon: "⭐" },
   { href: "/dashboard/recomendar", label: "Recomendar", icon: "➕" },
   { href: "/dashboard/preferencias", label: "Preferencias", icon: "🔔" },
@@ -25,22 +28,38 @@ const NEIGHBOR_TABS = [
 
 export default function DashboardNav({
   hasProfile,
+  viewerRole,
   showVisibilidad,
+  showJobDocuments,
 }: {
   hasProfile: boolean;
+  viewerRole: DashboardViewerRole;
   showVisibilidad?: boolean;
+  showJobDocuments?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const proTabs =
-    showVisibilidad && hasProfile
-      ? [
-          ...PRO_TABS.slice(0, -1),
-          { href: "/dashboard/visibilidad", label: "Visibilidad", icon: "📣" },
-          PRO_TABS[PRO_TABS.length - 1]!,
-        ]
-      : PRO_TABS;
-  const tabs = hasProfile ? proTabs : NEIGHBOR_TABS;
+  let proTabs = [...PRO_TABS];
+  if (showVisibilidad && hasProfile) {
+    proTabs = [
+      ...proTabs.slice(0, -1),
+      { href: "/dashboard/visibilidad", label: "Visibilidad", icon: "📣" },
+      proTabs[proTabs.length - 1]!,
+    ];
+  }
+  if (showJobDocuments && hasProfile) {
+    const calIdx = proTabs.findIndex((t) => t.href === "/dashboard/calendario");
+    if (calIdx >= 0) {
+      proTabs = [
+        ...proTabs.slice(0, calIdx + 1),
+        { href: "/dashboard/presupuestos-trabajos", label: "Presupuestos", icon: "🧾" },
+        ...proTabs.slice(calIdx + 1),
+      ];
+    }
+  }
+  const neighborNav =
+    viewerRole === "user" || (viewerRole === "oficio" && !hasProfile);
+  const tabs = neighborNav ? NEIGHBOR_TABS : proTabs;
 
   return (
     <div

@@ -18,6 +18,64 @@ Documento orientativo: resume lo que la aplicación ya cubre en código y lista 
 
 ---
 
+## Vista por prioridad (nuevas features y mejoras sobre lo existente)
+
+Resumen **transversal**; el detalle por dominio sigue en las tablas de abajo. Orden de trabajo de la fase actual: [prioridad-implementacion.md](./prioridad-implementacion.md).
+
+### Prioridad alta
+
+| Feature | Qué aporta |
+|---------|------------|
+| Cola **admin** para reseñas `pending_moderation` | Operar moderación sin SQL ni adivinar qué está pendiente. |
+| **Email al vecino** cuando el profesional responde una reseña | Cierra el circuito de feedback; hoy la respuesta solo se ve en la ficha. |
+| **Aplicar resoluciones de mediación** sobre la fila en `reviews` | El caso guarda decisión pero la reseña no siempre refleja el resultado. |
+| **Ampliar emails transaccionales** (Resend) | Confirmaciones, cambios de estado, coherencia con preferencias del usuario. |
+| **Moderación foro ampliada**: reportar + **cola en admin** | Lista curada en código no alcanza para conflictos reales. |
+| **Metadatos SEO por ficha** `/oficio/[id]` (title, description, OG) | Compartir en redes y buscadores; el layout global no describe cada profesional. |
+
+### Prioridad media
+
+| Feature | Qué aporta |
+|---------|------------|
+| **Preferencias de notificación** usadas al enviar mails | Ya se guardan en DB; falta cablear a cada envío. |
+| **Filtros de búsqueda** extra: precio orientativo, idioma, urgencia | Campos parcialmente en esquema; falta UI + query. |
+| **Mapa /buscar**: clustering de pins o copy que aclare mapa vs paginación | Mapa Leaflet + OSM ya existe; mejora UX con muchos resultados. Ver [map-buscar.md](./map-buscar.md). |
+| **Onboarding** post-aprobación del profesional | Completar bio, zona, foto, etc. |
+| **Recordatorios** de citas (email/WhatsApp) ligados a `appointments` | Menos ausencias, más uso del calendario. |
+| **Tests** en rutas críticas + **CI** (lint + tests) | Reduce regresiones. |
+| **Observabilidad** (logs estructurados, Sentry o similar) | Depurar producción. |
+
+### Prioridad baja
+
+| Feature | Qué aporta |
+|---------|------------|
+| Vecino **edita** reseña en ventana corta / con moderación | Complejidad y riesgo de disputas. |
+| **Comparar** perfiles: pulir UX | Ya hay API `/api/comparar` y flujo comparar. |
+| **Favoritos / listas** para vecinos | Parcialmente hay favoritos de perfil; “listas cortas” como producto aparte. |
+| **sitemap.xml** / **robots.txt** alineados a rutas públicas | SEO técnico. |
+| **Anti-spam** foro (honeypot, límites extra) | Complemento a rate limit. |
+| **a11y** y Core Web Vitals audit | Calidad y SEO indirecto. |
+| **Push** (PWA / web push) | Solo si el volumen de retención lo justifica. |
+| **Segundo idioma** | Si el mercado lo pide. |
+
+### Opcional / v2
+
+| Feature | Notas |
+|---------|--------|
+| **Disponibilidad orientativa** (texto o checklist) del profesional | Ligero frente a agenda completa. |
+| **Digest semanal** al profesional, **respuestas sugeridas** a reseñas, **export ICS** | Retención v2. |
+| **Historial de búsquedas** / “pedí presupuesto a X” | Tiene sentido con sesión estable y expectativas de privacidad. |
+| **Editor WYSIWYG** en foro | Markdown/HTML sanitizado + política de contenido. |
+| **Monetización**: destacados, créditos, pagos | Requiere definición de negocio y pasarela (p. ej. Mercado Pago / Stripe). |
+
+### Ya en código: activar o completar
+
+Capacidades que existen pero dependen de **`.env`** (ver `.env.example` y `npm run features`): paquete **v2** (`FEATURE_V2_ENABLED`), mediación, agenda WhatsApp, visibilidad/destacados, job documents (`REVIEW_MEDIATION_ENABLED`, `FEATURE_WHATSAPP_BOOKING_AGENDA`, `FEATURE_PRO_ADVERTISING_PAYMENTS`, `FEATURE_JOB_DOCUMENTS`). Suele ser **configuración, QA y pulido** más que escribir el dominio desde cero.
+
+**Mantenimiento:** al cerrar una fase (p. ej. cola admin + emails de reseñas), actualizar [prioridad-implementacion.md](./prioridad-implementacion.md) y revisar si esta vista debe reordenarse.
+
+---
+
 ## Brechas y mejoras por dominio
 
 Prioridad: **Alta** > **Media** > **Baja** (sugerida).
@@ -39,6 +97,7 @@ Prioridad: **Alta** > **Media** > **Baja** (sugerida).
 | — | **Implementado**: **Mis reseñas** (`/dashboard/mis-resenas`), **preferencias de notificación** (`/dashboard/preferencias`), **recomendar profesional** (`/dashboard/recomendar`) con tabla `community_professional_suggestions` y email al contacto; bloque en `/buscar` para recomendaciones comunitarias. |
 | Media | **Usar** las preferencias guardadas al enviar emails transaccionales (respuesta del profesional, digest, etc.). |
 | Baja | Edición de preferencias más granular o centro de notificaciones in-app. |
+| **v2** | **Seguimiento de “pedí presupuesto a X”** o **historial de búsquedas recientes** (privado). Sin cuenta de vecino estable, solo cabría `localStorage` en el dispositivo — **endeble** (se pierde al limpiar datos, no cruza dispositivos). Tiene sentido cuando exista **sesión persistente** o cuenta; hasta entonces no priorizar. |
 
 ### Profesionales
 
@@ -46,8 +105,16 @@ Prioridad: **Alta** > **Media** > **Baja** (sugerida).
 |-----------|------|
 | Media | Onboarding guiado post-aprobación (completar bio, horarios, zona). |
 | Media | **Recordatorios** de citas (email/WhatsApp) integrados con `appointments`. |
-| Media | Exportar calendario (**ICS**) o sync externo. |
-| Baja | Disponibilidad real (franjas) vs solo citas puntuales. |
+| Opcional | **Disponibilidad orientativa** (texto libre o checklist tipo “suelo atender martes y jueves”): ayuda al vecino sin ser agenda completa ni sustituto de turnos. Informal, ligero de implementar. |
+| Baja | Disponibilidad real (franjas) vs solo citas puntuales — más pesado que la orientativa de arriba. |
+
+### Profesionales — retención (**v2**, sugerido)
+
+| Prioridad | Idea |
+|-----------|------|
+| Media | **Resumen semanal por email** (Resend u otro): citas próximas o recientes, **visitas al perfil** (si hay métrica), **nuevas reseñas**; opt-in y frecuencia configurable. |
+| Media | **Respuestas sugeridas** a reseñas: borradores cortos opcionales (tono profesional) para bajar fricción; el profesional edita o envía. |
+| Media | **Exportar calendario (ICS)** o integración mínima con recordatorios en el teléfono — muchos usuarios lo piden aunque sea básico. |
 
 ### Búsqueda y descubrimiento
 
@@ -62,7 +129,9 @@ Prioridad: **Alta** > **Media** > **Baja** (sugerida).
 
 | Prioridad | Idea |
 |-----------|------|
-| Media | Reportar contenido; cola de moderación admin. |
+| — | **Implementado (MVP)**: moderación **solo texto en servidor** (foro, reseñas al crear, respuesta del profesional, texto de impugnación): lista curada (`lib/forum-blocklist.ts`) + `assertContentPolicyAllowed` en `lib/forum-content-policy.ts`; respuesta `400` con código `CONTENT_POLICY`. No sustituye revisión humana ni cola admin. |
+| Alta | **Moderación ampliada**: **reportar** contenido; **cola en admin** para casos dudosos; revisión humana o herramienta con contexto donde la lista falle. |
+| **v2** | **Editor WYSIWYG** en nuevo post (y comentarios): negritas, listas, enlaces, etc. Requiere definir formato guardado (p. ej. HTML sanitizado o Markdown), **render seguro** en hilo (`/foro/[id]`), **sanitización** server-side al guardar o al mostrar, y aplicar la misma política de moderación sobre texto plano extraído. Hoy el foro usa solo `textarea` en [`app/foro/nuevo/page.tsx`](app/foro/nuevo/page.tsx). |
 | Baja | Anti-spam (honeypot, límites de frecuencia, shadowban suave). |
 
 ### Notificaciones
@@ -98,6 +167,8 @@ Prioridad: **Alta** > **Media** > **Baja** (sugerida).
 ---
 
 ## Próximos pasos sugeridos (alto impacto)
+
+La **vertical prioritaria** para implementación está fijada en [prioridad-implementacion.md](./prioridad-implementacion.md) (reseñas + emails + mediación + rate limit; SEO ficha en segundo lugar).
 
 Orden sugerido para **cerrar el circuito de confianza** con lo ya construido:
 

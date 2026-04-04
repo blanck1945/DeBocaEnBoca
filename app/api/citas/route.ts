@@ -4,6 +4,12 @@ import { headers } from "next/headers";
 import { db } from "@/db";
 import { appointments } from "@/db/schema";
 import { eq, and, like } from "drizzle-orm";
+import {
+  checkRateLimit,
+  CITAS_MUTATION_LIMIT,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 export async function GET(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -28,6 +34,14 @@ export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `citas:${ip}:${userId}`,
+    CITAS_MUTATION_LIMIT.max,
+    CITAS_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json();
   const { title, clientName, clientPhone, date, time, notes, source } = body;
@@ -61,6 +75,14 @@ export async function PATCH(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `citas:${ip}:${userId}`,
+    CITAS_MUTATION_LIMIT.max,
+    CITAS_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json();
   const { id, status } = body;

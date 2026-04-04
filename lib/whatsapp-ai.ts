@@ -3,12 +3,19 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages";
 import { db } from "@/db";
 import { oficioProfiles, oficioCategories, neighborhoods, user } from "@/db/schema";
 import { eq, and, like, or } from "drizzle-orm";
-import { isWhatsAppBookingAgendaEnabled } from "@/lib/feature-flags";
+import { isJobDocumentsEnabled, isWhatsAppBookingAgendaEnabled } from "@/lib/feature-flags";
 import {
   createAppointmentFromWhatsApp,
   findApprovedProfileByIncomingPhone,
   listAppointmentsForProfessionalUser,
 } from "@/lib/whatsapp-booking";
+import {
+  waAddBudgetLine,
+  waCreateBudgetDraft,
+  waRegisterCompletion,
+  waSendBudgetWhatsApp,
+  waSendCompletionWhatsApp,
+} from "@/lib/whatsapp-job-documents";
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -151,6 +158,77 @@ const baseTools: Anthropic.Tool[] = [
   },
 ];
 
+const jobDocTools: Anthropic.Tool[] = [
+  {
+    name: "crear_borrador_presupuesto",
+    description:
+      "Crea un borrador de presupuesto para un cliente. Solo para profesionales cuyo WhatsApp coincide con la ficha aprobada.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        client_name: { type: "string", description: "Nombre del cliente" },
+        client_phone: { type: "string", description: "Teléfono del cliente (con código de país si aplica)" },
+        appointment_id: { type: "number", description: "ID de cita del calendario si aplica (opcional)" },
+      },
+      required: ["client_name", "client_phone"],
+    },
+  },
+  {
+    name: "agregar_linea_presupuesto",
+    description: "Agrega una línea de material a un presupuesto existente (document_id devuelto al crear borrador).",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        document_id: { type: "number" },
+        descripcion: { type: "string" },
+        cantidad: { type: "number", description: "Opcional" },
+        precio_unitario: { type: "number", description: "Opcional" },
+      },
+      required: ["document_id", "descripcion"],
+    },
+  },
+  {
+    name: "enviar_presupuesto_whatsapp",
+    description: "Envía por WhatsApp al cliente el texto del presupuesto y marca el documento como enviado.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        document_id: { type: "number" },
+      },
+      required: ["document_id"],
+    },
+  },
+  {
+    name: "registrar_fin_obra",
+    description: "Registra un informe breve de fin de obra para un cliente.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        client_name: { type: "string" },
+        client_phone: { type: "string" },
+        trabajo_descripcion: { type: "string", description: "Qué se hizo en el trabajo" },
+        items: {
+          type: "array",
+          items: { type: "string" },
+          description: "Lista opcional de ítems o detalles",
+        },
+      },
+      required: ["client_name", "client_phone", "trabajo_descripcion"],
+    },
+  },
+  {
+    name: "enviar_fin_obra_whatsapp",
+    description: "Envía por WhatsApp el informe de fin de obra al cliente.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        document_id: { type: "number" },
+      },
+      required: ["document_id"],
+    },
+  },
+];
+
 const bookingTools: Anthropic.Tool[] = [
   {
     name: "crear_cita_whatsapp",
@@ -176,7 +254,7 @@ const bookingTools: Anthropic.Tool[] = [
   },
 ];
 
-const SYSTEM_PROMPT = `Sos el asistente de "Boca a Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
+const SYSTEM_PROMPT = `Sos el asistente de "De boca a boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
 Tu misión es ayudar a los vecinos a encontrar el profesional que necesitan, de la misma forma en que lo haría un vecino recomendando a alguien conocido.
 
 Reglas:
@@ -197,6 +275,14 @@ Agenda (solo si tenés las herramientas crear_cita_whatsapp / listar_mis_citas_p
 - Si un profesional pregunta por sus turnos, usá listar_mis_citas_profesional (solo aplica si su WhatsApp está en la ficha).
 - Confirmá en texto la fecha, hora y nombre del profesional después de crear la cita.`;
 
+const JOB_DOCS_PROMPT_APPEND = `
+
+Presupuestos y fin de obra (solo si tenés crear_borrador_presupuesto, agregar_linea_presupuesto, enviar_presupuesto_whatsapp, registrar_fin_obra, enviar_fin_obra_whatsapp):
+- Solo usalas si quien escribe es un profesional con WhatsApp verificado en su ficha (las herramientas fallan si no coincide).
+- Para armar un presupuesto: crear_borrador_presupuesto, luego una o más veces agregar_linea_presupuesto, y al final enviar_presupuesto_whatsapp.
+- Para fin de obra: registrar_fin_obra y opcionalmente enviar_fin_obra_whatsapp con el document_id devuelto.
+- Resumí en lenguaje natural lo que hiciste para el usuario.`;
+
 // ─── Función principal ────────────────────────────────────────────────────────
 
 function normalizarHora(hora: string): string {
@@ -211,8 +297,13 @@ export async function processWhatsAppMessage(from: string, text: string): Promis
 
   const messages = getHistory(from);
   const bookingOn = isWhatsAppBookingAgendaEnabled();
-  const tools = bookingOn ? [...baseTools, ...bookingTools] : baseTools;
-  const system = bookingOn ? SYSTEM_PROMPT + BOOKING_PROMPT_APPEND : SYSTEM_PROMPT;
+  const jobDocsOn = isJobDocumentsEnabled();
+  let tools = [...baseTools];
+  if (bookingOn) tools = [...tools, ...bookingTools];
+  if (jobDocsOn) tools = [...tools, ...jobDocTools];
+  let system = SYSTEM_PROMPT;
+  if (bookingOn) system += BOOKING_PROMPT_APPEND;
+  if (jobDocsOn) system += JOB_DOCS_PROMPT_APPEND;
 
   // Agentic loop: Claude puede llamar múltiples herramientas antes de responder
   let currentMessages = [...messages];
@@ -292,6 +383,86 @@ export async function processWhatsAppMessage(from: string, text: string): Promis
                 estado: c.status,
                 origen: c.source,
               }));
+            }
+          } else if (block.name === "crear_borrador_presupuesto") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = {
+                error:
+                  "Solo profesionales con WhatsApp en la ficha aprobada pueden usar presupuestos desde acá.",
+              };
+            } else {
+              const input = block.input as {
+                client_name: string;
+                client_phone: string;
+                appointment_id?: number;
+              };
+              result = await waCreateBudgetDraft({
+                professionalUserId: prof.userId,
+                clientName: input.client_name,
+                clientPhone: input.client_phone,
+                appointmentId: input.appointment_id,
+              });
+            }
+          } else if (block.name === "agregar_linea_presupuesto") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = { error: "Perfil profesional no verificado con este número." };
+            } else {
+              const input = block.input as {
+                document_id: number;
+                descripcion: string;
+                cantidad?: number;
+                precio_unitario?: number;
+              };
+              result = await waAddBudgetLine({
+                professionalUserId: prof.userId,
+                documentId: input.document_id,
+                descripcion: input.descripcion,
+                cantidad: input.cantidad,
+                precio_unitario: input.precio_unitario,
+              });
+            }
+          } else if (block.name === "enviar_presupuesto_whatsapp") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = { error: "Perfil profesional no verificado con este número." };
+            } else {
+              const input = block.input as { document_id: number };
+              result = await waSendBudgetWhatsApp({
+                professionalUserId: prof.userId,
+                documentId: input.document_id,
+              });
+            }
+          } else if (block.name === "registrar_fin_obra") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = { error: "Perfil profesional no verificado con este número." };
+            } else {
+              const input = block.input as {
+                client_name: string;
+                client_phone: string;
+                trabajo_descripcion: string;
+                items?: string[];
+              };
+              result = await waRegisterCompletion({
+                professionalUserId: prof.userId,
+                clientName: input.client_name,
+                clientPhone: input.client_phone,
+                trabajo_descripcion: input.trabajo_descripcion,
+                items: input.items,
+              });
+            }
+          } else if (block.name === "enviar_fin_obra_whatsapp") {
+            const prof = await findApprovedProfileByIncomingPhone(from);
+            if (!prof) {
+              result = { error: "Perfil profesional no verificado con este número." };
+            } else {
+              const input = block.input as { document_id: number };
+              result = await waSendCompletionWhatsApp({
+                professionalUserId: prof.userId,
+                documentId: input.document_id,
+              });
             }
           } else {
             result = { error: "Herramienta desconocida" };

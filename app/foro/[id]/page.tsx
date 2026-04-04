@@ -2,10 +2,22 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { db } from "@/db";
-import { forumPosts, forumComments, user, oficioProfiles, oficioCategories, neighborhoods } from "@/db/schema";
-import { eq, asc, sql } from "drizzle-orm";
+import {
+  forumPosts,
+  forumPostLikes,
+  forumPostFavorites,
+  forumComments,
+  user,
+  oficioProfiles,
+  oficioCategories,
+  neighborhoods,
+} from "@/db/schema";
+import { and, eq, asc, sql } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import CommentForm from "@/app/components/CommentForm";
+import ForumBodyView from "@/app/components/ForumBodyView";
+import ForumPostLikeButton from "@/app/components/ForumPostLikeButton";
+import ForumPostFavoriteButton from "@/app/components/ForumPostFavoriteButton";
 
 function timeAgo(date: Date): string {
   const secs = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -26,6 +38,24 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
     where: eq(forumPosts.id, postId),
   });
   if (!post) notFound();
+
+  const uid = session?.user?.id ?? null;
+  let likedByMe = false;
+  let favoritedByMe = false;
+  if (uid) {
+    const likedRows = await db
+      .select({ postId: forumPostLikes.postId })
+      .from(forumPostLikes)
+      .where(and(eq(forumPostLikes.postId, postId), eq(forumPostLikes.userId, uid)))
+      .limit(1);
+    likedByMe = likedRows.length > 0;
+    const favRows = await db
+      .select({ postId: forumPostFavorites.postId })
+      .from(forumPostFavorites)
+      .where(and(eq(forumPostFavorites.postId, postId), eq(forumPostFavorites.userId, uid)))
+      .limit(1);
+    favoritedByMe = favRows.length > 0;
+  }
 
   const [postAuthor] = post.authorId
     ? await db
@@ -70,6 +100,7 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
     .select({
       id: forumComments.id,
       body: forumComments.body,
+      bodyFormat: forumComments.bodyFormat,
       createdAt: forumComments.createdAt,
       authorName: sql<string | null>`coalesce(${user.name}, ${forumComments.guestAuthorName})`,
     })
@@ -110,19 +141,35 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
         >
           {post.title}
         </h1>
-        <p style={{ fontSize: "0.8125rem", color: "var(--gray-400)", marginBottom: "1.5rem" }}>
-          Por <strong style={{ color: "var(--gray-600)" }}>{postAuthor?.name ?? post.guestAuthorName ?? "Anónimo"}</strong> · {timeAgo(post.createdAt)}
-        </p>
         <div
           style={{
-            fontSize: "1rem",
-            color: "var(--gray-700)",
-            lineHeight: 1.75,
-            whiteSpace: "pre-wrap",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+            marginBottom: "1.5rem",
           }}
         >
-          {post.body}
+          <p style={{ fontSize: "0.8125rem", color: "var(--gray-400)", margin: 0 }}>
+            Por <strong style={{ color: "var(--gray-600)" }}>{postAuthor?.name ?? post.guestAuthorName ?? "Anónimo"}</strong> ·{" "}
+            {timeAgo(post.createdAt)}
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", justifyContent: "flex-end" }}>
+            <ForumPostLikeButton
+              postId={postId}
+              initialCount={post.likeCount ?? 0}
+              initialLiked={likedByMe}
+              loggedIn={!!session?.user?.id}
+            />
+            <ForumPostFavoriteButton
+              postId={postId}
+              initialFavorited={favoritedByMe}
+              loggedIn={!!session?.user?.id}
+            />
+          </div>
         </div>
+        <ForumBodyView body={post.body} bodyFormat={post.bodyFormat} />
 
         {/* Mentioned professional card */}
         {mentionedProfessional && (
@@ -224,9 +271,9 @@ export default async function ForoPostPage({ params }: { params: Promise<{ id: s
               <p style={{ fontSize: "0.8125rem", color: "var(--gray-400)", marginBottom: "0.5rem" }}>
                 <strong style={{ color: "var(--gray-600)" }}>{comment.authorName ?? "Anónimo"}</strong> · {timeAgo(comment.createdAt)}
               </p>
-              <p style={{ fontSize: "0.9375rem", color: "var(--gray-700)", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
-                {comment.body}
-              </p>
+              <div style={{ fontSize: "0.9375rem", color: "var(--gray-700)", lineHeight: 1.6 }}>
+                <ForumBodyView body={comment.body} bodyFormat={comment.bodyFormat} />
+              </div>
             </div>
           ))}
         </div>

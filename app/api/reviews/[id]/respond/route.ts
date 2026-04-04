@@ -6,6 +6,13 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { sendProfessionalReplyNotificationEmail } from "@/lib/email";
 import { shouldSendEmailOnProfessionalReply } from "@/lib/notification-send";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  REVIEW_RESPOND_POST_LIMIT,
+} from "@/lib/rate-limit";
+import { assertContentPolicyAllowed } from "@/lib/forum-content-policy";
 
 export async function POST(
   req: Request,
@@ -17,12 +24,25 @@ export async function POST(
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `review-respond:${ip}:${userId}`,
+    REVIEW_RESPOND_POST_LIMIT.max,
+    REVIEW_RESPOND_POST_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   const { id } = await params;
   const reviewId = parseInt(id, 10);
   const { response } = await req.json();
 
   if (!response?.trim()) {
     return NextResponse.json({ error: "La respuesta no puede estar vacía" }, { status: 400 });
+  }
+
+  const policy = assertContentPolicyAllowed({ body: response.trim() });
+  if (!policy.ok) {
+    return NextResponse.json({ error: policy.message, code: policy.code }, { status: 400 });
   }
 
   // Find the review and its profile to verify ownership

@@ -4,6 +4,12 @@ import { db } from "@/db";
 import { favoriteLists } from "@/db/schema";
 import { eq, and, asc, desc } from "drizzle-orm";
 import { auth } from "@/lib/auth";
+import {
+  checkRateLimit,
+  FAVORITES_MUTATION_LIMIT,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 export async function GET() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -30,6 +36,14 @@ export async function POST(req: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `fav-lists:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json().catch(() => ({}));
   const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -66,6 +80,14 @@ export async function PATCH(req: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `fav-lists:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const body = await req.json().catch(() => ({}));
   const id = typeof body.id === "number" ? body.id : parseInt(String(body.id), 10);
@@ -105,6 +127,14 @@ export async function DELETE(req: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `fav-lists:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const url = new URL(req.url);
   const raw = url.searchParams.get("id");

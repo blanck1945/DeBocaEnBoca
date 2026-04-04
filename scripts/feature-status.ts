@@ -56,7 +56,7 @@ function sep(top: "┌" | "├" | "└", mid: "┬" | "┼" | "┴", end: "┐" 
 const rows = getAllFeatureStatusRows();
 
 console.log("");
-console.log("  Boca a Boca — features (ACTIVO = en código o flag en true)");
+console.log("  De boca a boca — features (ACTIVO = en código o flag en true)");
 console.log("");
 
 console.log("  " + sep("┌", "┬", "┐"));

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { forumBodyToPlainExcerpt } from "@/lib/forum-html";
 import { headers } from "next/headers";
 import { db } from "@/db";
 import {
@@ -12,13 +13,14 @@ import {
   reviewMediationCases,
   userFavoriteProfiles,
 } from "@/db/schema";
-import { eq, desc, and, isNotNull, like, or, inArray } from "drizzle-orm";
+import { eq, desc, and, isNotNull, inArray, count } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { getAdminContext } from "@/lib/admin-auth";
 import { isReviewMediationEnabled } from "@/lib/review-mediation";
-import ReviewResponseForm from "@/app/components/ReviewResponseForm";
-import ReviewMediationButton from "@/app/components/ReviewMediationButton";
+import ProfessionalReviewCard from "@/app/components/ProfessionalReviewCard";
 import FavoriteProfileButton from "@/app/components/FavoriteProfileButton";
+import ProfileContactLinks from "@/app/components/ProfileContactLinks";
+import { forumMentionsBaseWhere } from "@/lib/forum-profile-mentions";
 
 function Stars({ value, size = "1.25rem" }: { value: number | null; size?: string }) {
   const n = Math.round(value ?? 0);
@@ -55,36 +57,44 @@ export default async function OficioPage({
   const { reviewConfirmed, reviewPending } = await searchParams;
   const profileId = parseInt(id);
 
-  const [profile] = await db
-    .select({
-      id: oficioProfiles.id,
-      bio: oficioProfiles.bio,
-      phone: oficioProfiles.phone,
-      whatsapp: oficioProfiles.whatsapp,
-      instagram: oficioProfiles.instagram,
-      yearsExperience: oficioProfiles.yearsExperience,
-      avgRating: oficioProfiles.avgRating,
-      reviewCount: oficioProfiles.reviewCount,
-      status: oficioProfiles.status,
-      createdAt: oficioProfiles.createdAt,
-      userName: user.name,
-      userImage: user.image,
-      categoryName: oficioCategories.name,
-      categorySlug: oficioCategories.slug,
-      categoryIcon: oficioCategories.icon,
-      neighborhoodName: neighborhoods.name,
-      address: oficioProfiles.address,
-      provincia: oficioProfiles.provincia,
-      localidad: oficioProfiles.localidad,
-      userId: oficioProfiles.userId,
-    })
+  const [[profile], [favoriteAgg]] = await Promise.all([
+    db
+      .select({
+        id: oficioProfiles.id,
+        bio: oficioProfiles.bio,
+        phone: oficioProfiles.phone,
+        whatsapp: oficioProfiles.whatsapp,
+        instagram: oficioProfiles.instagram,
+        yearsExperience: oficioProfiles.yearsExperience,
+        avgRating: oficioProfiles.avgRating,
+        reviewCount: oficioProfiles.reviewCount,
+        contactLinkClicks: oficioProfiles.contactLinkClicks,
+        status: oficioProfiles.status,
+        createdAt: oficioProfiles.createdAt,
+        userName: user.name,
+        userImage: user.image,
+        categoryName: oficioCategories.name,
+        categorySlug: oficioCategories.slug,
+        categoryIcon: oficioCategories.icon,
+        neighborhoodName: neighborhoods.name,
+        address: oficioProfiles.address,
+        provincia: oficioProfiles.provincia,
+        localidad: oficioProfiles.localidad,
+        userId: oficioProfiles.userId,
+      })
     .from(oficioProfiles)
     .leftJoin(user, eq(oficioProfiles.userId, user.id))
     .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
     .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
-    .where(eq(oficioProfiles.id, profileId));
+    .where(eq(oficioProfiles.id, profileId)),
+    db
+      .select({ favoriteCount: count() })
+      .from(userFavoriteProfiles)
+      .where(eq(userFavoriteProfiles.oficioProfileId, profileId)),
+  ]);
 
   if (!profile) notFound();
+  const favoriteCount = Number(favoriteAgg?.favoriteCount ?? 0);
   if (profile.status !== "approved" && !adminCtx) notFound();
 
   // Check if the logged-in user owns this profile (to show respond buttons)
@@ -105,8 +115,8 @@ export default async function OficioPage({
     isFavorite = !!fav;
   }
 
-  const [allReviews, rawTrabajos, menciones] = await Promise.all([
-    // Reviews completas (solo publicadas)
+  const [recentReviews, rawTrabajos, mencionesData] = await Promise.all([
+    // Últimas reseñas publicadas (el listado completo está en /oficio/[id]/resenas)
     db
       .select({
         id: reviews.id,
@@ -127,7 +137,8 @@ export default async function OficioPage({
       .from(reviews)
       .leftJoin(user, eq(reviews.authorId, user.id))
       .where(and(eq(reviews.oficioProfileId, profileId), eq(reviews.status, "published")))
-      .orderBy(desc(reviews.createdAt)),
+      .orderBy(desc(reviews.createdAt))
+      .limit(5),
 
     // Trabajos realizados — jobDescriptions con reviews
     db
@@ -137,25 +148,33 @@ export default async function OficioPage({
       .orderBy(desc(reviews.createdAt))
       .limit(20),
 
-    // Menciones en el foro — FK exacta + fallback LIKE por nombre
-    profile.userName
-      ? db
-          .select({ id: forumPosts.id, title: forumPosts.title, body: forumPosts.body, createdAt: forumPosts.createdAt, mentionedProfileId: forumPosts.mentionedProfileId })
+    // Menciones en el foro (total + últimas 5; listado completo en /oficio/[id]/menciones)
+    (async () => {
+      const w = forumMentionsBaseWhere(profileId, profile.userName);
+      const [[countRow], rows] = await Promise.all([
+        db.select({ n: count(forumPosts.id) }).from(forumPosts).where(w),
+        db
+          .select({
+            id: forumPosts.id,
+            title: forumPosts.title,
+            body: forumPosts.body,
+            bodyFormat: forumPosts.bodyFormat,
+            createdAt: forumPosts.createdAt,
+            mentionedProfileId: forumPosts.mentionedProfileId,
+          })
           .from(forumPosts)
-          .where(or(
-            eq(forumPosts.mentionedProfileId, profileId),
-            like(forumPosts.title, `%${profile.userName}%`),
-            like(forumPosts.body, `%${profile.userName}%`),
-          ))
+          .where(w)
           .orderBy(desc(forumPosts.createdAt))
-          .limit(6)
-      : Promise.resolve([]),
+          .limit(5),
+      ]);
+      return { total: Number(countRow?.n ?? 0), recent: rows };
+    })(),
   ]);
 
   const mediationEnabled = isReviewMediationEnabled();
   let openMediationReviewIds = new Set<number>();
-  if (mediationEnabled && isProfileOwner && allReviews.length > 0) {
-    const reviewIds = allReviews.map((r) => r.id);
+  if (mediationEnabled && isProfileOwner && recentReviews.length > 0) {
+    const reviewIds = recentReviews.map((r) => r.id);
     const openCases = await db
       .select({ reviewId: reviewMediationCases.reviewId })
       .from(reviewMediationCases)
@@ -168,9 +187,8 @@ export default async function OficioPage({
     openMediationReviewIds = new Set(openCases.map((c) => c.reviewId));
   }
 
-  // Deduplicar menciones (FK + LIKE pueden traer el mismo post)
-  const seenPostIds = new Set<number>();
-  const mencionesUniq = menciones.filter((m) => !seenPostIds.has(m.id) && seenPostIds.add(m.id));
+  const mencionesTotal = mencionesData.total;
+  const mencionesRecientes = mencionesData.recent;
 
   // Deduplicar jobDescriptions en JS
   const seenJobs = new Set<string>();
@@ -323,50 +341,12 @@ export default async function OficioPage({
             </div>
 
             {/* Contacto */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.625rem", minWidth: 150 }}>
-              {profile.whatsapp && (
-                <a
-                  href={`https://wa.me/${profile.whatsapp.replace(/\D/g, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: "flex", alignItems: "center", gap: "0.5rem",
-                    padding: "0.625rem 1rem", background: "#25D366", color: "#fff",
-                    borderRadius: 10, textDecoration: "none", fontWeight: 600, fontSize: "0.9375rem",
-                  }}
-                >
-                  <span>💬</span> WhatsApp
-                </a>
-              )}
-              {profile.phone && (
-                <a
-                  href={`tel:${profile.phone}`}
-                  style={{
-                    display: "flex", alignItems: "center", gap: "0.5rem",
-                    padding: "0.625rem 1rem", background: "var(--blue-50)",
-                    color: "var(--blue-700)", border: "1.5px solid var(--blue-200)",
-                    borderRadius: 10, textDecoration: "none", fontWeight: 600, fontSize: "0.9375rem",
-                  }}
-                >
-                  <span>📞</span> Llamar
-                </a>
-              )}
-              {profile.instagram && (
-                <a
-                  href={`https://instagram.com/${profile.instagram.replace("@", "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: "flex", alignItems: "center", gap: "0.5rem",
-                    padding: "0.625rem 1rem",
-                    background: "linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888)",
-                    color: "#fff", borderRadius: 10, textDecoration: "none", fontWeight: 600, fontSize: "0.9375rem",
-                  }}
-                >
-                  <span>📸</span> Instagram
-                </a>
-              )}
-            </div>
+            <ProfileContactLinks
+              profileId={profile.id}
+              whatsapp={profile.whatsapp}
+              phone={profile.phone}
+              instagram={profile.instagram}
+            />
           </div>
         </div>
 
@@ -431,10 +411,10 @@ export default async function OficioPage({
             {/* Reseñas */}
             <section>
               <h2 style={{ ...sectionTitle, marginBottom: "1.25rem" }}>
-                Reseñas ({allReviews.length})
+                Reseñas ({profile.reviewCount ?? 0})
               </h2>
 
-              {allReviews.length === 0 ? (
+              {recentReviews.length === 0 ? (
                 <div
                   style={{
                     padding: "3rem 2rem",
@@ -448,128 +428,40 @@ export default async function OficioPage({
                   <p style={{ color: "var(--gray-500)" }}>Todavía no hay reseñas. ¡Sé el primero!</p>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                  {allReviews.map((r) => {
-                    const parsedPhotos: string[] = r.photos ? JSON.parse(r.photos) : [];
-                    const subScores = [
-                      { label: "Puntualidad", val: r.scorePuntualidad },
-                      { label: "Calidad", val: r.scoreCalidad },
-                      { label: "Limpieza", val: r.scoreLimpieza },
-                    ].filter((s) => s.val);
-                    return (
-                      <div
+                <>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                    {recentReviews.map((r) => (
+                      <ProfessionalReviewCard
                         key={r.id}
+                        review={r}
+                        professionalFirstName={profile.userName?.split(" ")[0] ?? null}
+                        isProfileOwner={isProfileOwner}
+                        mediationEnabled={mediationEnabled}
+                        hasOpenMediationCase={openMediationReviewIds.has(r.id)}
+                      />
+                    ))}
+                  </div>
+                  {(profile.reviewCount ?? 0) > 5 && (
+                    <div style={{ marginTop: "1rem" }}>
+                      <Link
+                        href={`/oficio/${profile.id}/resenas`}
                         style={{
-                          padding: "1.25rem",
-                          background: "#fff",
-                          border: "1.5px solid var(--gray-200)",
-                          borderRadius: 12,
-                          boxShadow: "0 1px 4px rgba(0,0,0,0.03)",
+                          fontSize: "0.9375rem",
+                          fontWeight: 600,
+                          color: "var(--blue-600)",
+                          textDecoration: "none",
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "0.625rem" }}>
-                          <div>
-                            <p style={{ fontWeight: 600, fontSize: "0.9375rem", color: "var(--gray-800)" }}>
-                              {r.authorName ?? r.guestName ?? "Anónimo"}
-                            </p>
-                            <p style={{ fontSize: "0.8125rem", color: "var(--gray-400)" }}>
-                              {timeAgo(r.createdAt)}
-                            </p>
-                          </div>
-                          <div style={{ textAlign: "right" }}>
-                            <span style={{ color: "var(--amber-500)" }}>
-                              {"★".repeat(r.rating)}{"☆".repeat(5 - r.rating)}
-                            </span>
-                            {r.timeTaken && (
-                              <p style={{ fontSize: "0.75rem", color: "var(--gray-400)", marginTop: "0.25rem" }}>
-                                ⏱ {r.timeTaken}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        {r.jobDescription && (
-                          <p style={{ fontSize: "0.875rem", color: "var(--blue-700)", fontWeight: 600, marginBottom: "0.5rem" }}>
-                            {r.jobDescription}
-                          </p>
-                        )}
-                        {r.comment && (
-                          <p style={{ color: "var(--gray-700)", fontSize: "0.9375rem", lineHeight: 1.6, marginBottom: subScores.length || parsedPhotos.length ? "0.75rem" : 0 }}>
-                            {r.comment}
-                          </p>
-                        )}
-                        {subScores.length > 0 && (
-                          <div style={{ display: "flex", gap: "0.625rem", flexWrap: "wrap", marginBottom: parsedPhotos.length ? "0.75rem" : 0 }}>
-                            {subScores.map(({ label, val }) => (
-                              <span
-                                key={label}
-                                style={{
-                                  fontSize: "0.75rem",
-                                  padding: "0.2rem 0.625rem",
-                                  background: "var(--blue-50)",
-                                  color: "var(--blue-700)",
-                                  borderRadius: 100,
-                                  fontWeight: 500,
-                                }}
-                              >
-                                {label}: {"★".repeat(val!)}{"☆".repeat(5 - val!)}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {parsedPhotos.length > 0 && (
-                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                            {parsedPhotos.map((src, i) => (
-                              <img
-                                key={i}
-                                src={src}
-                                alt={`Foto ${i + 1}`}
-                                style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8, border: "1.5px solid var(--gray-200)" }}
-                              />
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Professional response */}
-                        {r.professionalResponse && (
-                          <div
-                            style={{
-                              marginTop: "0.875rem",
-                              padding: "0.875rem 1rem",
-                              background: "var(--blue-50, #eff6ff)",
-                              borderLeft: "3px solid var(--blue-400, #60a5fa)",
-                              borderRadius: "0 8px 8px 0",
-                            }}
-                          >
-                            <p style={{ fontSize: "0.75rem", fontWeight: 700, color: "var(--blue-600)", marginBottom: "0.375rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                              Respuesta de {profile.userName?.split(" ")[0]}
-                              {r.respondedAt && (
-                                <span style={{ fontWeight: 400, textTransform: "none", letterSpacing: 0, color: "var(--gray-400)", marginLeft: "0.5rem" }}>
-                                  · {timeAgo(r.respondedAt)}
-                                </span>
-                              )}
-                            </p>
-                            <p style={{ fontSize: "0.9375rem", color: "var(--blue-900)", lineHeight: 1.6, margin: 0 }}>
-                              {r.professionalResponse}
-                            </p>
-                          </div>
-                        )}
-
-                        {/* Respond button — only for profile owner, only if no response yet */}
-                        {isProfileOwner && !r.professionalResponse && (
-                          <ReviewResponseForm reviewId={r.id} />
-                        )}
-                        {isProfileOwner && mediationEnabled && (
-                          <ReviewMediationButton reviewId={r.id} hasOpenCase={openMediationReviewIds.has(r.id)} />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        Ver todas las reseñas →
+                      </Link>
+                    </div>
+                  )}
+                </>
               )}
             </section>
 
             {/* Menciones en el foro */}
-            {mencionesUniq.length > 0 && (
+            {mencionesTotal > 0 && (
               <section
                 style={{
                   padding: "1.5rem",
@@ -579,9 +471,9 @@ export default async function OficioPage({
                   boxShadow: "0 1px 6px rgba(0,0,0,0.04)",
                 }}
               >
-                <h2 style={sectionTitle}>💬 Mencionado en el foro</h2>
+                <h2 style={sectionTitle}>💬 Mencionado en el foro ({mencionesTotal})</h2>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginTop: "1rem" }}>
-                  {mencionesUniq.map((m) => (
+                  {mencionesRecientes.map((m) => (
                     <Link
                       key={m.id}
                       href={`/foro/${m.id}`}
@@ -607,7 +499,7 @@ export default async function OficioPage({
                           WebkitBoxOrient: "vertical",
                         }}
                       >
-                        {m.body}
+                        {forumBodyToPlainExcerpt(m.body, 160, m.bodyFormat)}
                       </p>
                       <p style={{ fontSize: "0.75rem", color: "var(--gray-400)", marginTop: "0.375rem" }}>
                         {timeAgo(m.createdAt)}
@@ -615,6 +507,21 @@ export default async function OficioPage({
                     </Link>
                   ))}
                 </div>
+                {mencionesTotal > 5 && (
+                  <div style={{ marginTop: "1rem" }}>
+                    <Link
+                      href={`/oficio/${profile.id}/menciones`}
+                      style={{
+                        fontSize: "0.9375rem",
+                        fontWeight: 600,
+                        color: "var(--blue-600)",
+                        textDecoration: "none",
+                      }}
+                    >
+                      Ver todas las menciones →
+                    </Link>
+                  </div>
+                )}
               </section>
             )}
           </div>
@@ -649,6 +556,18 @@ export default async function OficioPage({
                   <span style={{ fontSize: "0.875rem", color: "var(--gray-600)" }}>Reseñas</span>
                   <strong style={{ fontSize: "0.9375rem", color: "var(--gray-800)" }}>
                     {profile.reviewCount}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.875rem", color: "var(--gray-600)" }}>Favoritos</span>
+                  <strong style={{ fontSize: "0.9375rem", color: "var(--gray-800)" }}>
+                    {favoriteCount}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: "0.875rem", color: "var(--gray-600)" }}>Enlaces</span>
+                  <strong style={{ fontSize: "0.9375rem", color: "var(--gray-800)" }}>
+                    {Number(profile.contactLinkClicks ?? 0)}
                   </strong>
                 </div>
                 {profile.yearsExperience && (

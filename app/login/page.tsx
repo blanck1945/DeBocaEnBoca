@@ -88,7 +88,7 @@ export default function LoginPage() {
               marginBottom: "0.5rem",
             }}
           >
-            Boca a Boca
+            De boca a boca
           </Link>
           <p style={{ color: "var(--gray-500)", fontSize: "0.9375rem" }}>
             Ingresá a tu cuenta
@@ -224,7 +224,11 @@ export default function LoginPage() {
           <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--gray-500)", margin: 0 }}>
             ¿No tenés cuenta?{" "}
             <Link href="/registro" style={{ color: "var(--blue-600)", fontWeight: 600 }}>
-              Registrate
+              Registrate como vecino
+            </Link>
+            {" · "}
+            <Link href="/registro/profesional" style={{ color: "var(--blue-600)", fontWeight: 600 }}>
+              como profesional
             </Link>
           </p>
         </form>

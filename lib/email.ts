@@ -1,7 +1,7 @@
 import { Resend } from "resend";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-const FROM = "Boca a Boca <noreply@debocaenboca.com.ar>";
+const FROM = "De boca a boca <noreply@debocaenboca.com.ar>";
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
 export async function sendReviewVerificationEmail({
@@ -38,7 +38,7 @@ export async function sendReviewVerificationEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
       <p style="color: rgba(255,255,255,0.7); margin: 8px 0 0; font-size: 0.9375rem;">Confirmá tu reseña</p>
     </div>
     <div style="padding: 32px;">
@@ -60,7 +60,7 @@ export async function sendReviewVerificationEmail({
       </p>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca · Directorio de profesionales de CABA</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca · Directorio de profesionales de CABA</p>
     </div>
   </div>
 </body>
@@ -83,7 +83,7 @@ export async function sendCommunitySuggestionEmail({
   if (!resend) {
     console.log("\n📧 [EMAIL - DEV MODE] community suggestion");
     console.log(`   To: ${to}`);
-    console.log(`   Subject: Te recomendaron en Boca a Boca`);
+    console.log(`   Subject: Te recomendaron en De boca a boca`);
     console.log(`   Register URL: ${registerUrl}\n`);
     return;
   }
@@ -91,7 +91,7 @@ export async function sendCommunitySuggestionEmail({
   await resend.emails.send({
     from: FROM,
     to,
-    subject: `${neighborName} te recomendó en Boca a Boca`,
+    subject: `${neighborName} te recomendó en De boca a boca`,
     html: `
 <!DOCTYPE html>
 <html lang="es">
@@ -99,7 +99,7 @@ export async function sendCommunitySuggestionEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
       <p style="color: rgba(255,255,255,0.7); margin: 8px 0 0; font-size: 0.9375rem;">Te recomendaron</p>
     </div>
     <div style="padding: 32px;">
@@ -121,7 +121,7 @@ export async function sendCommunitySuggestionEmail({
       </p>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca · Directorio de profesionales de CABA</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca · Directorio de profesionales de CABA</p>
     </div>
   </div>
 </body>
@@ -168,7 +168,7 @@ export async function sendProfessionalReplyNotificationEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
       <p style="color: rgba(255,255,255,0.7); margin: 8px 0 0; font-size: 0.9375rem;">Nueva respuesta</p>
     </div>
     <div style="padding: 32px;">
@@ -186,7 +186,7 @@ export async function sendProfessionalReplyNotificationEmail({
       </p>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca · Directorio de profesionales de CABA</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca · Directorio de profesionales de CABA</p>
     </div>
   </div>
 </body>
@@ -214,7 +214,7 @@ export async function sendProfileApprovedEmail({
   await resend.emails.send({
     from: FROM,
     to,
-    subject: "Tu perfil en Boca a Boca fue aprobado",
+    subject: "Tu perfil en De boca a boca fue aprobado",
     html: `
 <!DOCTYPE html>
 <html lang="es">
@@ -222,7 +222,7 @@ export async function sendProfileApprovedEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
       <p style="color: rgba(255,255,255,0.7); margin: 8px 0 0; font-size: 0.9375rem;">Perfil aprobado</p>
     </div>
     <div style="padding: 32px;">
@@ -240,7 +240,7 @@ export async function sendProfileApprovedEmail({
       </div>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca · Directorio de profesionales de CABA</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca · Directorio de profesionales de CABA</p>
     </div>
   </div>
 </body>
@@ -266,7 +266,7 @@ export async function sendProfileRejectedEmail({
   await resend.emails.send({
     from: FROM,
     to,
-    subject: "Actualización sobre tu perfil en Boca a Boca",
+    subject: "Actualización sobre tu perfil en De boca a boca",
     html: `
 <!DOCTYPE html>
 <html lang="es">
@@ -274,7 +274,7 @@ export async function sendProfileRejectedEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
     </div>
     <div style="padding: 32px;">
       <p style="font-size: 1rem; color: #1e293b; margin-bottom: 16px; line-height: 1.6;">
@@ -291,7 +291,7 @@ export async function sendProfileRejectedEmail({
       </div>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca · Directorio de profesionales de CABA</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca · Directorio de profesionales de CABA</p>
     </div>
   </div>
 </body>
@@ -319,7 +319,7 @@ export async function sendReviewModerationMoreInfoEmail({
   await resend.emails.send({
     from: FROM,
     to,
-    subject: "Tu reseña en Boca a Boca — necesitamos un dato más",
+    subject: "Tu reseña en De boca a boca — necesitamos un dato más",
     html: `
 <!DOCTYPE html>
 <html lang="es">
@@ -327,7 +327,7 @@ export async function sendReviewModerationMoreInfoEmail({
 <body style="font-family: 'DM Sans', Arial, sans-serif; background: #f8fafc; margin: 0; padding: 40px 16px;">
   <div style="max-width: 520px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.08);">
     <div style="background: #0f2d52; padding: 32px; text-align: center;">
-      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">Boca a Boca</h1>
+      <h1 style="color: #fff; font-size: 1.5rem; margin: 0; font-family: Georgia, serif;">De boca a boca</h1>
       <p style="color: rgba(255,255,255,0.7); margin: 8px 0 0; font-size: 0.9375rem;">Moderación</p>
     </div>
     <div style="padding: 32px;">
@@ -340,7 +340,7 @@ export async function sendReviewModerationMoreInfoEmail({
       </p>
     </div>
     <div style="padding: 16px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; text-align: center;">
-      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">Boca a Boca</p>
+      <p style="font-size: 0.75rem; color: #94a3b8; margin: 0;">De boca a boca</p>
     </div>
   </div>
 </body>

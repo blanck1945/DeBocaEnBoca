@@ -1,8 +1,12 @@
 import Link from "next/link";
 import SearchForm from "@/app/components/SearchForm";
 import LandingGate from "@/app/components/LandingGate";
+import HomeHeroStats from "@/app/components/HomeHeroStats";
+import { getLandingHeroStats } from "@/lib/landing-hero-stats";
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const heroStats = await getLandingHeroStats();
+
   return (
     <LandingGate>
       <>
@@ -109,7 +113,7 @@ export default function LandingPage() {
                 fontStyle: "italic",
               }}
             >
-              Boca a Boca
+              De boca a boca
             </span>
           </h1>
 
@@ -127,40 +131,8 @@ export default function LandingPage() {
 
           <SearchForm />
 
-          {/* Stats */}
-          <div
-            style={{
-              display: "flex",
-              gap: "2rem",
-              alignItems: "center",
-              flexWrap: "wrap",
-              justifyContent: "center",
-              paddingTop: "0.5rem",
-            }}
-          >
-            {[
-              { value: "1.200+", label: "profesionales" },
-              { value: "10", label: "oficios" },
-              { value: "48+", label: "zonas CABA y GBA" },
-            ].map((s) => (
-              <div key={s.label} style={{ textAlign: "center" }}>
-                <div
-                  className="font-display"
-                  style={{
-                    fontSize: "1.5rem",
-                    fontWeight: 700,
-                    color: "var(--amber-400)",
-                    lineHeight: 1,
-                  }}
-                >
-                  {s.value}
-                </div>
-                <div style={{ fontSize: "0.8125rem", color: "rgba(255,255,255,0.4)", marginTop: "0.2rem" }}>
-                  {s.label}
-                </div>
-              </div>
-            ))}
-          </div>
+          {/* Stats: marketing / live / both — ver LANDING_HERO_STATS en .env */}
+          <HomeHeroStats data={heroStats} />
         </div>
       </section>
 
@@ -349,6 +321,129 @@ export default function LandingPage() {
                 Publicar mi oficio →
               </Link>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── FORO DE LA COMUNIDAD ─────────────────────────────────────────── */}
+      <section
+        style={{
+          background: "#fff",
+          padding: "4.5rem 1.5rem",
+          borderTop: "1px solid var(--gray-200)",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 860,
+            margin: "0 auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: "1.75rem",
+            alignItems: "center",
+            textAlign: "center",
+          }}
+        >
+          <div>
+            <p
+              style={{
+                fontSize: "0.8125rem",
+                fontWeight: 700,
+                color: "var(--blue-600)",
+                letterSpacing: "0.1em",
+                textTransform: "uppercase",
+                marginBottom: "0.75rem",
+              }}
+            >
+              Comunidad
+            </p>
+            <h2
+              className="font-display"
+              style={{
+                fontSize: "clamp(1.75rem, 4vw, 2.25rem)",
+                fontWeight: 700,
+                color: "var(--blue-950)",
+                lineHeight: 1.2,
+                marginBottom: "0.75rem",
+              }}
+            >
+              Foro de la comunidad
+            </h2>
+            <p style={{ color: "var(--gray-500)", lineHeight: 1.65, fontSize: "1.0625rem", maxWidth: 560, margin: "0 auto" }}>
+              Consultas, recomendaciones y experiencias de vecinos de CABA. Un espacio para preguntar antes de contratar y compartir cómo te fue.
+            </p>
+          </div>
+
+          <ul
+            style={{
+              listStyle: "none",
+              margin: 0,
+              padding: 0,
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.75rem",
+              textAlign: "left",
+              maxWidth: 520,
+              width: "100%",
+            }}
+          >
+            {[
+              ["💬", "Pedí opiniones y referencias de profesionales sin salir del barrio."],
+              ["🤝", "Contá tu experiencia y ayudá a otros vecinos a decidir con confianza."],
+              ["📍", "Todo en un solo lugar, conectado con el directorio de oficios."],
+            ].map(([icon, text]) => (
+              <li key={text} style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+                <span style={{ fontSize: "1.125rem", flexShrink: 0, marginTop: "1px" }}>{icon}</span>
+                <span style={{ color: "var(--gray-700)", fontSize: "0.9375rem", lineHeight: 1.55 }}>{text}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "0.75rem",
+              justifyContent: "center",
+              alignItems: "center",
+              marginTop: "0.25rem",
+            }}
+          >
+            <Link
+              href="/foro"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                padding: "0.875rem 1.75rem",
+                background: "var(--blue-600)",
+                color: "#fff",
+                borderRadius: 12,
+                textDecoration: "none",
+                fontWeight: 700,
+                fontSize: "1rem",
+              }}
+            >
+              Ir al foro →
+            </Link>
+            <Link
+              href="/foro/nuevo"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                padding: "0.875rem 1.5rem",
+                background: "transparent",
+                color: "var(--blue-600)",
+                borderRadius: 12,
+                textDecoration: "none",
+                fontWeight: 600,
+                fontSize: "0.9375rem",
+                border: "1.5px solid var(--blue-200)",
+              }}
+            >
+              Publicar una consulta
+            </Link>
           </div>
         </div>
       </section>
@@ -704,7 +799,7 @@ export default function LandingPage() {
                   ["🆓", "Perfil 100% gratuito", "Publicá tu perfil sin pagar ni un peso. Sin planes, sin suscripción."],
                   ["🏆", "Tu reputación, tu mayor activo", "Cada trabajo bien hecho se convierte en una reseña que atrae nuevos clientes."],
                   ["💰", "Sin comisiones por trabajo", "El cliente te contacta a vos directamente. Lo que cobrás es tuyo."],
-                  ["📈", "Crecé con Boca a Boca", "Un cliente satisfecho recomienda tu perfil. Así se construye la reputación."],
+                  ["📈", "Crecé con de boca a boca", "Un cliente satisfecho recomienda tu perfil. Así se construye la reputación."],
                   ["✅", "Verificación de identidad", "El proceso de verificación genera más confianza en los clientes."],
                 ].map(([icon, title, desc]) => (
                   <li key={title} style={{ display: "flex", gap: "0.875rem", alignItems: "flex-start" }}>

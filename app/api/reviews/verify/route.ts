@@ -3,8 +3,22 @@ import { db } from "@/db";
 import { reviews } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { recalcProfileStatsForPublished } from "@/lib/review-stats";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  REVIEW_VERIFY_GET_LIMIT,
+} from "@/lib/rate-limit";
 
 export async function GET(req: Request) {
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `review-verify:${ip}`,
+    REVIEW_VERIFY_GET_LIMIT.max,
+    REVIEW_VERIFY_GET_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   const token = new URL(req.url).searchParams.get("token");
 
   if (!token) {

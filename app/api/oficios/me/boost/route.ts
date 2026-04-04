@@ -5,11 +5,17 @@ import { db } from "@/db";
 import { oficioProfiles } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { isProAdvertisingPaymentsEnabled } from "@/lib/feature-flags";
+import {
+  BOOST_POST_LIMIT,
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 const BOOST_DAYS = 7;
 
 /** Activa visibilidad destacada en búsqueda (MVP sin pasarela; cobro real pendiente). */
-export async function POST() {
+export async function POST(req: Request) {
   if (!isProAdvertisingPaymentsEnabled()) {
     return NextResponse.json({ error: "No disponible" }, { status: 404 });
   }
@@ -17,6 +23,10 @@ export async function POST() {
   const session = await auth.api.getSession({ headers: await headers() });
   const userId = session?.user?.id ?? null;
   if (!userId) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(`boost:${ip}:${userId}`, BOOST_POST_LIMIT.max, BOOST_POST_LIMIT.windowMs);
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const [profile] = await db
     .select({ id: oficioProfiles.id })

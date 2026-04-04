@@ -2,9 +2,15 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { db } from "@/db";
-import { oficioProfiles, oficioCategories, neighborhoods } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { oficioProfiles, oficioCategories, neighborhoods, reviews, reviewMediationCases } from "@/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
 import { resolveWorkCoordinates } from "@/lib/profile-work-coords";
+import {
+  isJobDocumentsEnabled,
+  isProAdvertisingPaymentsEnabled,
+  isReviewMediationEnabled,
+  isWhatsAppBookingAgendaEnabled,
+} from "@/lib/feature-flags";
 
 const COORDS_ERROR =
   "Necesitamos ubicar tu zona de trabajo: elegí un barrio o completá dirección y localidad para búsqueda por distancia y mapa.";
@@ -40,13 +46,53 @@ export async function GET() {
       workLongitude: oficioProfiles.workLongitude,
       geocodedAt: oficioProfiles.geocodedAt,
       geocodeSource: oficioProfiles.geocodeSource,
+      featuredUntil: oficioProfiles.featuredUntil,
     })
     .from(oficioProfiles)
     .leftJoin(oficioCategories, eq(oficioProfiles.categoryId, oficioCategories.id))
     .leftJoin(neighborhoods, eq(oficioProfiles.neighborhoodId, neighborhoods.id))
     .where(eq(oficioProfiles.userId, userId));
 
-  return NextResponse.json({ profile: profile ?? null });
+  const features = {
+    proAdvertising: isProAdvertisingPaymentsEnabled(),
+    reviewMediation: isReviewMediationEnabled(),
+    whatsAppBookingAgenda: isWhatsAppBookingAgendaEnabled(),
+    jobDocuments: isJobDocumentsEnabled(),
+  };
+
+  let openMediationReviewIds: number[] = [];
+  if (profile && isReviewMediationEnabled()) {
+    const openRows = await db
+      .select({ reviewId: reviewMediationCases.reviewId })
+      .from(reviewMediationCases)
+      .innerJoin(reviews, eq(reviewMediationCases.reviewId, reviews.id))
+      .where(
+        and(
+          eq(reviews.oficioProfileId, profile.id),
+          inArray(reviewMediationCases.status, ["open", "awaiting_admin"]),
+        ),
+      );
+    openMediationReviewIds = openRows.map((r) => r.reviewId);
+  }
+
+  const profileOut =
+    profile == null
+      ? null
+      : {
+          ...profile,
+          featuredUntil:
+            profile.featuredUntil instanceof Date
+              ? profile.featuredUntil.toISOString()
+              : profile.featuredUntil != null
+                ? new Date(profile.featuredUntil).toISOString()
+                : null,
+        };
+
+  return NextResponse.json({
+    profile: profileOut,
+    features,
+    openMediationReviewIds,
+  });
 }
 
 export async function PUT(req: Request) {

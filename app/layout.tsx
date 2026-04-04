@@ -7,8 +7,8 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Boca a Boca — Profesionales de CABA",
-  description: "Boca a Boca — Encontrá plomeros, gasistas, electricistas y más profesionales recomendados por tus vecinos en Buenos Aires.",
+  title: "De boca a boca — Profesionales de CABA",
+  description: "De boca a boca — Encontrá plomeros, gasistas, electricistas y más profesionales recomendados por tus vecinos en Buenos Aires.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -62,7 +62,7 @@ function Navbar() {
             flexShrink: 0,
           }}
         >
-          Boca a Boca
+          De boca a boca
         </Link>
 
         <NavDashboardTitle />
@@ -104,7 +104,7 @@ function Footer() {
                 marginBottom: "0.5rem",
               }}
             >
-              Boca a Boca
+              De boca a boca
             </div>
             <p style={{ fontSize: "0.875rem", lineHeight: 1.6 }}>
               El directorio de profesionales de confianza en la Ciudad de Buenos Aires.
@@ -162,7 +162,7 @@ function Footer() {
             fontSize: "0.8125rem",
           }}
         >
-          <span>© 2024 Boca a Boca — Ciudad Autónoma de Buenos Aires</span>
+          <span>© 2024 De boca a boca — Ciudad Autónoma de Buenos Aires</span>
           <div style={{ display: "flex", gap: "1.5rem" }}>
             <Link href="/privacidad" style={{ color: "var(--gray-400)", textDecoration: "none" }}>Privacidad</Link>
             <Link href="/terminos" style={{ color: "var(--gray-400)", textDecoration: "none" }}>Términos</Link>

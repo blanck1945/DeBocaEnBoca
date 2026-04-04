@@ -166,12 +166,20 @@ export async function queryBuscarResults(params: BuscarSearchParams) {
     !Number.isNaN(radiusKm) &&
     radiusKm > 0
   ) {
-    return rows.filter((r) => {
+    const filtered = rows.filter((r) => {
       const plat = r.workLatitude ?? r.nbLat;
       const plng = r.workLongitude ?? r.nbLng;
       if (plat == null || plng == null) return false;
       return haversineKm(nearLat, nearLng, plat, plng) <= radiusKm;
     });
+    const withDist = filtered.map((r) => {
+      const plat = r.workLatitude ?? r.nbLat;
+      const plng = r.workLongitude ?? r.nbLng;
+      const d = haversineKm(nearLat, nearLng, plat!, plng!);
+      return { ...r, distanceKm: Math.round(d * 10) / 10 };
+    });
+    withDist.sort((a, b) => a.distanceKm - b.distanceKm);
+    return withDist;
   }
 
   return rows;

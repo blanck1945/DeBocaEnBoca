@@ -185,6 +185,24 @@ export default function RegistrarOficioPage() {
     });
 
     if (res.ok) {
+      if (dniFrente && dniDorso) {
+        try {
+          const fd = new FormData();
+          fd.append("frente", dniFrente);
+          fd.append("dorso", dniDorso);
+          const dniRes = await fetch("/api/oficios/me/dni", {
+            method: "POST",
+            body: fd,
+            credentials: "include",
+          });
+          if (!dniRes.ok) {
+            const d = (await dniRes.json().catch(() => ({}))) as { error?: string };
+            console.warn("Subida DNI:", d.error ?? dniRes.status);
+          }
+        } catch (e) {
+          console.warn("Subida DNI falló", e);
+        }
+      }
       router.push("/registrar/oficio/exito");
     } else {
       const data = await res.json();

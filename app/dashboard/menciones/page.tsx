@@ -1,9 +1,6 @@
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { getDashboardContext } from "@/lib/dashboard-data";
-import { db } from "@/db";
-import { forumPosts, forumComments, user } from "@/db/schema";
-import { eq, like, desc, sql } from "drizzle-orm";
+import { assertProfessionalDashboardOrRedirect } from "@/lib/dashboard-roles";
+import { getDashboardMencionesByName } from "@/lib/dashboard-menciones";
 
 function timeAgo(date: Date): string {
   const secs = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -15,38 +12,11 @@ function timeAgo(date: Date): string {
 }
 
 export default async function MencionesPage() {
-  const ctx = await getDashboardContext();
-  if (!ctx) redirect("/login");
+  const ctx = await assertProfessionalDashboardOrRedirect();
 
   const name = ctx.session.user.name ?? "";
 
-  const mentionedPosts = await db
-    .select({
-      id: forumPosts.id,
-      title: forumPosts.title,
-      body: forumPosts.body,
-      createdAt: forumPosts.createdAt,
-      authorName: sql<string | null>`coalesce(${user.name}, ${forumPosts.guestAuthorName})`,
-    })
-    .from(forumPosts)
-    .leftJoin(user, eq(forumPosts.authorId, user.id))
-    .where(like(forumPosts.body, `%${name}%`))
-    .orderBy(desc(forumPosts.createdAt))
-    .limit(30);
-
-  const mentionedComments = await db
-    .select({
-      id: forumComments.id,
-      postId: forumComments.postId,
-      body: forumComments.body,
-      createdAt: forumComments.createdAt,
-      authorName: sql<string | null>`coalesce(${user.name}, ${forumComments.guestAuthorName})`,
-    })
-    .from(forumComments)
-    .leftJoin(user, eq(forumComments.authorId, user.id))
-    .where(like(forumComments.body, `%${name}%`))
-    .orderBy(desc(forumComments.createdAt))
-    .limit(30);
+  const { mentionedPosts, mentionedComments } = await getDashboardMencionesByName(name);
 
   const totalMenciones = mentionedPosts.length + mentionedComments.length;
 

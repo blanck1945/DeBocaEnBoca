@@ -1,8 +1,17 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins";
+import { APIError } from "better-auth";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+
+/** Roles en DB: `user` = vecino, `oficio` = profesional, `admin` = solo servidor. */
+function sanitizeRoleOnSignUp(raw: unknown): "user" | "oficio" {
+  if (raw === "admin") {
+    throw APIError.from("BAD_REQUEST", { message: "Rol no permitido en el registro" });
+  }
+  return raw === "user" ? "user" : "oficio";
+}
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -16,6 +25,34 @@ export const auth = betterAuth({
   }),
   emailAndPassword: {
     enabled: true,
+  },
+  user: {
+    additionalFields: {
+      role: {
+        type: "string",
+        required: false,
+        defaultValue: "oficio",
+      },
+    },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        async before(user) {
+          const u = user as Record<string, unknown>;
+          const role = sanitizeRoleOnSignUp(u.role);
+          return { data: { role } };
+        },
+      },
+      update: {
+        async before(user) {
+          const u = user as Record<string, unknown>;
+          if (!("role" in u) || u.role === undefined) return;
+          const { role: _r, ...rest } = u;
+          return { data: rest as Record<string, unknown> };
+        },
+      },
+    },
   },
   plugins: [bearer()],
   trustedOrigins: ["debocaaboca://", "debocaenboca://", "exp://"],

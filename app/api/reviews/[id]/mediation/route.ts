@@ -5,6 +5,13 @@ import { and, eq, inArray } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { isReviewMediationEnabled } from "@/lib/review-mediation";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+  REVIEW_MEDIATION_POST_LIMIT,
+} from "@/lib/rate-limit";
+import { assertContentPolicyAllowed } from "@/lib/forum-content-policy";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isReviewMediationEnabled()) {
@@ -15,6 +22,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `review-mediation:${ip}:${session.user.id}`,
+    REVIEW_MEDIATION_POST_LIMIT.max,
+    REVIEW_MEDIATION_POST_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const { id } = await params;
   const reviewId = parseInt(id, 10);
@@ -28,6 +43,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   if (!openingStatement) {
     return NextResponse.json({ error: "El argumento de la impugnación es obligatorio" }, { status: 400 });
+  }
+
+  const mediationText = [openingStatement, reasonCode].filter(Boolean).join("\n");
+  const policy = assertContentPolicyAllowed({ body: mediationText });
+  if (!policy.ok) {
+    return NextResponse.json({ error: policy.message, code: policy.code }, { status: 400 });
   }
 
   const [review] = await db

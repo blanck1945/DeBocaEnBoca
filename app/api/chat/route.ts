@@ -14,6 +14,12 @@ import { queryBuscarResults } from "@/lib/buscar-query";
 import type { BuscarSearchParams } from "@/lib/buscar-params";
 import { buscarParamsRecord } from "@/lib/buscar-params";
 import { buildBuscarHref } from "@/lib/buscar-url";
+import {
+  CHAT_POST_LIMIT,
+  checkRateLimit,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 export type ProfileResult = {
   id: number;
@@ -192,7 +198,7 @@ const tools: Anthropic.Tool[] = [
   },
 ];
 
-const SYSTEM_PROMPT_BASE = `Sos el asistente de búsqueda de "Boca a Boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
+const SYSTEM_PROMPT_BASE = `Sos el asistente de búsqueda de "De boca a boca", un directorio de profesionales de oficios en Buenos Aires (CABA).
 Tu misión es ayudar a los vecinos a encontrar el profesional que necesitan, con el mismo criterio con el que un vecino recomendaría a alguien de confianza.
 
 Reglas:
@@ -214,6 +220,10 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(`chat:${ip}`, CHAT_POST_LIMIT.max, CHAT_POST_LIMIT.windowMs);
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 

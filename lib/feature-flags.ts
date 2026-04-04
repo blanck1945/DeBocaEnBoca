@@ -24,6 +24,11 @@ export function isProAdvertisingPaymentsEnabled(): boolean {
   return isJojolanV2Enabled() && envIsTrue("FEATURE_PRO_ADVERTISING_PAYMENTS");
 }
 
+/** Presupuestos e informes de fin de obra (dashboard, API, PDF, WhatsApp texto). */
+export function isJobDocumentsEnabled(): boolean {
+  return isJojolanV2Enabled() && envIsTrue("FEATURE_JOB_DOCUMENTS");
+}
+
 export type FeatureFlagEntry = {
   id: string;
   name: string;
@@ -51,7 +56,12 @@ export const FEATURE_SHIPPED_ENTRIES: FeatureShippedEntry[] = [
   { id: "admin_crm", name: "Admin", description: "Métricas, perfiles pendientes, ficha CRM, moderación de reseñas, APIs admin." },
   { id: "emails_resend", name: "Emails transaccionales (Resend)", description: "Si RESEND_API_KEY está configurada: verificación reseña, sugerencias, notificaciones según prefs, aprobación perfil, etc." },
   { id: "whatsapp_webhook", name: "Webhook WhatsApp (Meta)", description: "Si variables de entorno de WhatsApp están configuradas: mensajes entrantes." },
-  { id: "rate_limit_api", name: "Rate limiting API", description: "Límites en POST de reseñas y foro (en memoria por proceso)." },
+  {
+    id: "rate_limit_api",
+    name: "Rate limiting API",
+    description:
+      "Límites en rutas sensibles (reseñas, foro, chat, oficios, DNI/R2, citas, favoritos, etc.): Upstash si UPSTASH_REDIS_REST_* está definido; si no, memoria por proceso.",
+  },
 ];
 
 export type FeatureStatusRow = {
@@ -122,6 +132,14 @@ export const FEATURE_FLAG_ENTRIES: FeatureFlagEntry[] = [
     description: "Destacado en /buscar (featuredUntil) y pantalla /dashboard/visibilidad; integración de cobro real pendiente.",
     envVar: "FEATURE_PRO_ADVERTISING_PAYMENTS",
     isActive: isProAdvertisingPaymentsEnabled,
+    v2Bundle: true,
+  },
+  {
+    id: "job_documents",
+    name: "Presupuestos y fin de obra",
+    description: "Documentos de trabajo (presupuesto / cierre), PDF, envío por WhatsApp y herramientas en el bot para profesionales.",
+    envVar: "FEATURE_JOB_DOCUMENTS",
+    isActive: isJobDocumentsEnabled,
     v2Bundle: true,
   },
 ];

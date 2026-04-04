@@ -12,6 +12,12 @@ import {
 import { eq, and, desc, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import type { SQL } from "drizzle-orm";
+import {
+  checkRateLimit,
+  FAVORITES_MUTATION_LIMIT,
+  getClientIp,
+  rateLimitResponse,
+} from "@/lib/rate-limit";
 
 async function resolveListId(
   userId: string,
@@ -91,6 +97,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `favorites:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   const body = await req.json().catch(() => ({}));
   const rawId = body.oficioProfileId;
   const oficioProfileId = typeof rawId === "number" ? rawId : parseInt(String(rawId), 10);
@@ -158,6 +172,14 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `favorites:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   const body = await req.json().catch(() => ({}));
   const rawPid = body.oficioProfileId;
   const oficioProfileId = typeof rawPid === "number" ? rawPid : parseInt(String(rawPid), 10);
@@ -193,6 +215,14 @@ export async function DELETE(req: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
+
+  const ip = getClientIp(req);
+  const rl = await checkRateLimit(
+    `favorites:${ip}:${session.user.id}`,
+    FAVORITES_MUTATION_LIMIT.max,
+    FAVORITES_MUTATION_LIMIT.windowMs,
+  );
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
 
   const url = new URL(req.url);
   const rawId = url.searchParams.get("oficioProfileId");

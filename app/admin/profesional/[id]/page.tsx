@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { forumBodyToPlainExcerpt } from "@/lib/forum-html";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import {
@@ -102,6 +103,7 @@ export default async function AdminProfesionalDetailPage({ params }: { params: P
             id: forumPosts.id,
             title: forumPosts.title,
             body: forumPosts.body,
+            bodyFormat: forumPosts.bodyFormat,
             createdAt: forumPosts.createdAt,
             mentionedProfileId: forumPosts.mentionedProfileId,
           })
@@ -325,7 +327,7 @@ export default async function AdminProfesionalDetailPage({ params }: { params: P
                 </Link>
                 <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.8125rem", color: "var(--gray-500)" }}>{fmtDate(m.createdAt)}</p>
                 <p style={{ margin: "0.35rem 0 0 0", fontSize: "0.875rem", color: "var(--gray-700)", lineHeight: 1.4 }}>
-                  {m.body.length > 220 ? `${m.body.slice(0, 220)}…` : m.body}
+                  {forumBodyToPlainExcerpt(m.body, 220, m.bodyFormat)}
                 </p>
               </li>
             ))}
