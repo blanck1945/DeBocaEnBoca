@@ -1,13 +1,12 @@
 /**
- * Evita artefactos mezclados con la caché de build de Cloudflare Pages (dist antigua
- * + .wrangler viejo) que podían dejar una carpeta dist/<name> fantasma y romper el pipeline.
+ * Limpia salidas de build para evitar artefactos mezclados entre builds.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-for (const rel of ["dist", ".wrangler"]) {
+for (const rel of ["dist", ".wrangler", ".vercel/output"]) {
   const p = path.join(root, rel);
   if (fs.existsSync(p)) {
     fs.rmSync(p, { recursive: true, force: true });

@@ -5,11 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vinext dev",
-    "build": "node scripts/clean-dist.mjs && cross-env DEPLOY_TARGET=cloudflare vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
-    "build:vercel": "node scripts/clean-dist.mjs && cross-env DEPLOY_TARGET=vercel NITRO_PRESET=vercel vinext build",
-    "deploy": "npm run build && wrangler deploy",
-    "deploy:vinext": "vinext deploy",
-    "deploy:wrangler": "node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs && wrangler deploy",
+    "build": "node scripts/clean-dist.mjs && cross-env NITRO_PRESET=vercel vinext build",
     "start": "vinext start",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
@@ -25,7 +21,7 @@
     "db:align-schema": "tsx scripts/align-sqlite-schema.ts",
     "features": "tsx scripts/feature-status.ts",
     "test": "tsx --test lib/**/*.test.ts",
-    "preview": "npm run build && wrangler dev"
+    "preview": "npm run build && vinext start"
   },
   "keywords": [],
   "author": "",
@@ -63,7 +59,6 @@
     "vinext": "^0.0.36"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^1.31.0",
     "@tailwindcss/postcss": "^4.2.2",
     "@types/leaflet": "^1.9.21",
     "@types/node": "^25.5.0",
@@ -79,7 +74,6 @@
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
-    "vite": "^8.0.3",
-    "wrangler": "^4.80.0"
+    "vite": "^8.0.3"
   }
 }
