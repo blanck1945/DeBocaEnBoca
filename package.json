@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vinext dev",
-    "build": "vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
+    "build": "node scripts/clean-dist.mjs && vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
     "deploy": "npm run build && wrangler deploy",
     "deploy:vinext": "vinext deploy",
     "deploy:wrangler": "node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs && wrangler deploy",

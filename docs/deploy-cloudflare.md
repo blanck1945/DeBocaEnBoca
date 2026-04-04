@@ -13,9 +13,11 @@ En **Cloudflare Pages** (o el pipeline que uses):
 | Build command | `npm ci && npm run build` (o `npm run build`) |
 | Deploy command | `npm run deploy` (`npm run build && wrangler deploy`) o, si el build ya corrió, `npm run deploy:wrangler` (copia el manifiesto RSC y ejecuta Wrangler). |
 
-Tras el build, el script `scripts/copy-rsc-manifest.mjs` copia `dist/server/__vite_rsc_assets_manifest.js` a `dist/<nombre-worker>/`, porque el bundle del Worker importa ese archivo como módulo vecino de `index.js`. Sin ese paso, la API de Cloudflare responde error **10021** (`No such module "__vite_rsc_assets_manifest.js"`). **`npx vinext deploy` por sí solo no ejecuta ese paso** (usa el build interno de Vite, no `npm run build`); usá `npm run deploy` o `npm run build` antes de `wrangler deploy` / `deploy:wrangler`.
+Antes de `vinext build`, `scripts/clean-dist.mjs` borra `dist/` y `.wrangler/` para no mezclar salida con la **caché de build** de Cloudflare (puede dejar carpetas incoherentes y fallar la copia del manifiesto).
 
-El script `scripts/fix-worker-react-chunk.mjs` vuelve a empaquetar el chunk `react-*.js` del Worker (carpeta `dist/<name>/` según `wrangler.jsonc`) con la condición **`react-server`**, porque `@cloudflare/vite-plugin` resuelve `react` al build de cliente y la validación del script puede fallar con el error **10021** sobre React Server Components (`react-server condition must be enabled`).
+Tras el build, el Worker real está en el directorio que escribe `@cloudflare/vite-plugin` (véase `.wrangler/deploy/config.json`; suele ser **`dist/server/`**, no necesariamente `dist/<name>` del `wrangler.jsonc`). El script `scripts/copy-rsc-manifest.mjs` asegura el archivo `__vite_rsc_assets_manifest.js` junto a `index.js` del Worker (copia desde `dist/server/` solo si hace falta). Sin ese paso, Wrangler puede responder **No such module "__vite_rsc_assets_manifest.js"**.
+
+El script `scripts/fix-worker-react-chunk.mjs` solo actúa si el `index.js` del Worker importa un chunk `./assets/react-*.js` separado; vuelve a empaquetarlo con esbuild y condición **`react-server`** para evitar el error **10021** de RSC. Si React va inlined en `index.js`, el script no modifica nada.
 
 Si el build y el deploy son dos pasos, el primero debe ser **`npm run build`** (no solo `vinext build`), para que corra la copia del manifiesto RSC. El segundo puede ser **`npx wrangler deploy`** o **`npm run deploy:wrangler`** (este último vuelve a copiar el manifiesto por si el build fue solo `vinext build`).
 
