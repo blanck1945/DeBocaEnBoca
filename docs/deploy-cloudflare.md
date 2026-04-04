@@ -15,6 +15,8 @@ En **Cloudflare Pages** (o el pipeline que uses):
 
 Tras el build, el script `scripts/copy-rsc-manifest.mjs` copia `dist/server/__vite_rsc_assets_manifest.js` a `dist/<nombre-worker>/`, porque el bundle del Worker importa ese archivo como módulo vecino de `index.js`. Sin ese paso, la API de Cloudflare responde error **10021** (`No such module "__vite_rsc_assets_manifest.js"`). **`npx vinext deploy` por sí solo no ejecuta ese paso** (usa el build interno de Vite, no `npm run build`); usá `npm run deploy` o `npm run build` antes de `wrangler deploy` / `deploy:wrangler`.
 
+El script `scripts/fix-worker-react-chunk.mjs` vuelve a empaquetar el chunk `react-*.js` del Worker (carpeta `dist/<name>/` según `wrangler.jsonc`) con la condición **`react-server`**, porque `@cloudflare/vite-plugin` resuelve `react` al build de cliente y la validación del script puede fallar con el error **10021** sobre React Server Components (`react-server condition must be enabled`).
+
 Si el build y el deploy son dos pasos, el primero debe ser **`npm run build`** (no solo `vinext build`), para que corra la copia del manifiesto RSC. El segundo puede ser **`npx wrangler deploy`** o **`npm run deploy:wrangler`** (este último vuelve a copiar el manifiesto por si el build fue solo `vinext build`).
 
 **Nota:** `app/globals.css` importa `tailwindcss/index.css` (no el bare `tailwindcss`) para que PostCSS no falle cuando Wrangler/Vite procesa los CSS.
