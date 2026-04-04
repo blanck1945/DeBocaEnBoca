@@ -8,16 +8,22 @@ import { nitro } from "nitro/vite";
  * Cloudflare: `vinext` + `@cloudflare/vite-plugin` (bindings, Worker, RSC).
  * Vercel / Nitro: `vinext` + `nitro/vite` — sin plugin de Cloudflare en el mismo build.
  *
- * En Vercel CI, `VERCEL=1` viene definido. Para probar Nitro en local: `DEPLOY_TARGET=vercel`
- * o `NITRO_PRESET=vercel` (preset lo usa Nitro; el branch del plugin usa VERCEL / DEPLOY_TARGET).
+ * `DEPLOY_TARGET` tiene prioridad: evita que un `VERCEL=1` colado en CI de Cloudflare
+ * active Nitro y rompa `wrangler deploy` (salida dist / Worker incorrectos).
+ * - `npm run build` fuerza `DEPLOY_TARGET=cloudflare`.
+ * - `npm run build:vercel` usa `DEPLOY_TARGET=vercel` (+ `NITRO_PRESET` en el script).
+ * - En Vercel CI suele venir `VERCEL=1` sin `DEPLOY_TARGET=cloudflare` → Nitro.
  */
-const useNitro =
-  process.env.VERCEL === "1" || process.env.DEPLOY_TARGET === "vercel";
+function useNitro(): boolean {
+  if (process.env.DEPLOY_TARGET === "cloudflare") return false;
+  if (process.env.DEPLOY_TARGET === "vercel") return true;
+  return process.env.VERCEL === "1";
+}
 
 export default defineConfig({
   /** Permite `import.meta.env.NEXT_PUBLIC_*` en el cliente (misma convención que Next). */
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
-  plugins: useNitro
+  plugins: useNitro()
     ? [vinext(), nitro()]
     : [
         vinext(),

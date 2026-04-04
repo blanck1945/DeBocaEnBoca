@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vinext dev",
-    "build": "node scripts/clean-dist.mjs && vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
+    "build": "node scripts/clean-dist.mjs && cross-env DEPLOY_TARGET=cloudflare vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
     "build:vercel": "node scripts/clean-dist.mjs && cross-env DEPLOY_TARGET=vercel NITRO_PRESET=vercel vinext build",
     "deploy": "npm run build && wrangler deploy",
     "deploy:vinext": "vinext deploy",
