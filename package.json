@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vinext dev",
     "build": "node scripts/clean-dist.mjs && vinext build && node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs",
+    "build:vercel": "node scripts/clean-dist.mjs && cross-env DEPLOY_TARGET=vercel NITRO_PRESET=vercel vinext build",
     "deploy": "npm run build && wrangler deploy",
     "deploy:vinext": "vinext deploy",
     "deploy:wrangler": "node scripts/copy-rsc-manifest.mjs && node scripts/fix-worker-react-chunk.mjs && wrangler deploy",
@@ -29,6 +30,9 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
+  "overrides": {
+    "@tanstack/query-core": "5.96.0"
+  },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.80.0",
     "@aws-sdk/client-s3": "^3.1023.0",
@@ -66,8 +70,10 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-rsc": "^0.5.21",
+    "cross-env": "^10.1.0",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.27.4",
+    "nitro": "^3.0.260311-beta",
     "postcss": "^8.5.8",
     "react-server-dom-webpack": "^19.2.4",
     "tailwindcss": "^4.2.2",

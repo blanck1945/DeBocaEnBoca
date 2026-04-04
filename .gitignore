@@ -23,6 +23,10 @@ public/uploads/
 # build output (vinext)
 dist/
 
+# Nitro (preset vercel: `.vercel/output`; sin preset: `.output`)
+.output/
+.vercel/output/
+
 # misc
 .DS_Store
 *.pem
