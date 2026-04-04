@@ -1,4 +1,4 @@
-import DOMPurify from "isomorphic-dompurify";
+import sanitizeHtml from "sanitize-html";
 
 /** Etiquetas que coincide con TipTap StarterKit + Link (sin código). */
 const ALLOWED_TAGS = [
@@ -19,20 +19,23 @@ const ALLOWED_TAGS = [
   "a",
 ];
 
-const ALLOWED_ATTR = ["href", "target", "rel"];
+const SANITIZE_OPTIONS: Parameters<typeof sanitizeHtml>[1] = {
+  allowedTags: ALLOWED_TAGS,
+  allowedAttributes: {
+    a: ["href", "target", "rel"],
+  },
+  allowedSchemes: ["http", "https", "mailto", "tel"],
+  allowedSchemesAppliedToAttributes: ["href"],
+};
 
 /**
  * HTML seguro para guardar o mostrar. Elimina scripts, estilos y etiquetas fuera de lista.
+ * Usa `sanitize-html` (htmlparser2) en lugar de DOMPurify/jsdom para compatibilidad con Cloudflare Workers.
  */
 export function sanitizeForumHtml(html: string): string {
   const trimmed = String(html ?? "").trim();
   if (!trimmed) return "";
-  return DOMPurify.sanitize(trimmed, {
-    ALLOWED_TAGS,
-    ALLOWED_ATTR,
-    ALLOW_DATA_ATTR: false,
-    ADD_ATTR: ["target"],
-  });
+  return sanitizeHtml(trimmed, SANITIZE_OPTIONS);
 }
 
 /**
