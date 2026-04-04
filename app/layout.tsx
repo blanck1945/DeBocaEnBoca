@@ -1,20 +1,114 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import NavAuthSection from "@/app/components/NavAuthSection";
 import NavDashboardTitle from "@/app/components/NavDashboardTitle";
 import FloatingChatWidget from "@/app/components/FloatingChatWidget";
+import { BrandLogo } from "@/app/components/BrandLogo";
 import { Providers } from "./providers";
+import { getSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
+const titleDefault = "De boca a boca — Profesionales de CABA";
+const description =
+  "Encontrá plomeros, gasistas, electricistas y más profesionales recomendados por vecinos en CABA y Buenos Aires. Directorio de oficios de confianza.";
+
 export const metadata: Metadata = {
-  title: "De boca a boca — Profesionales de CABA",
-  description: "De boca a boca — Encontrá plomeros, gasistas, electricistas y más profesionales recomendados por tus vecinos en Buenos Aires.",
+  metadataBase: new URL(getSiteUrl()),
+  title: {
+    default: titleDefault,
+    template: "%s | De boca a boca",
+  },
+  description,
+  applicationName: "De boca a boca",
+  keywords: [
+    "CABA",
+    "Buenos Aires",
+    "oficios",
+    "plomero",
+    "gasista",
+    "electricista",
+    "pintor",
+    "carpintero",
+    "recomendaciones",
+    "profesionales",
+    "directorio",
+  ],
+  authors: [{ name: "De boca a boca" }],
+  creator: "De boca a boca",
+  formatDetection: { telephone: false },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true },
+  },
+  openGraph: {
+    type: "website",
+    locale: "es_AR",
+    siteName: "De boca a boca",
+    title: titleDefault,
+    description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: titleDefault,
+    description,
+  },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon", type: "image/svg+xml" },
+      { url: "/icon.png", type: "image/png", sizes: "32x32" },
+    ],
+    apple: "/apple-icon",
+  },
 };
+
+export const viewport: Viewport = {
+  themeColor: "#0f2040",
+  width: "device-width",
+  initialScale: 1,
+};
+
+function SiteJsonLd() {
+  const base = getSiteUrl();
+  const payload = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${base}/#website`,
+        url: base,
+        name: "De boca a boca",
+        description,
+        inLanguage: "es-AR",
+        publisher: { "@id": `${base}/#organization` },
+        potentialAction: {
+          "@type": "SearchAction",
+          target: {
+            "@type": "EntryPoint",
+            urlTemplate: `${base}/buscar?q={search_term_string}`,
+          },
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@type": "Organization",
+        "@id": `${base}/#organization`,
+        name: "De boca a boca",
+        url: base,
+      },
+    ],
+  };
+  return (
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(payload) }} />
+  );
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es">
+    <html lang="es-AR">
       <body className="min-h-screen flex flex-col">
+        <SiteJsonLd />
         <Providers>
           <Navbar />
           <main className="flex-1">{children}</main>
@@ -48,21 +142,19 @@ function Navbar() {
           alignItems: "center",
           gap: "2rem",
         }}
+        aria-label="Principal"
       >
-        {/* Logo */}
         <Link
           href="/"
+          aria-label="De boca a boca — inicio"
           style={{
-            fontFamily: "'Fraunces', Georgia, serif",
-            fontWeight: 700,
-            fontSize: "1.5rem",
-            color: "var(--blue-600)",
+            display: "flex",
+            alignItems: "center",
             textDecoration: "none",
-            letterSpacing: "-0.02em",
             flexShrink: 0,
           }}
         >
-          De boca a boca
+          <BrandLogo variant="header" style={{ height: 40, width: "auto", display: "block" }} />
         </Link>
 
         <NavDashboardTitle />
@@ -95,16 +187,17 @@ function Footer() {
           }}
         >
           <div>
-            <div
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontWeight: 700,
-                fontSize: "1.375rem",
-                color: "#fff",
-                marginBottom: "0.5rem",
-              }}
-            >
-              De boca a boca
+            <div style={{ marginBottom: "0.5rem" }}>
+              <BrandLogo
+                variant="footer"
+                style={{
+                  height: 28,
+                  width: "auto",
+                  maxWidth: "100%",
+                  display: "block",
+                  opacity: 0.95,
+                }}
+              />
             </div>
             <p style={{ fontSize: "0.875rem", lineHeight: 1.6 }}>
               El directorio de profesionales de confianza en la Ciudad de Buenos Aires.
@@ -162,10 +255,14 @@ function Footer() {
             fontSize: "0.8125rem",
           }}
         >
-          <span>© 2024 De boca a boca — Ciudad Autónoma de Buenos Aires</span>
+          <span>© {new Date().getFullYear()} De boca a boca — Ciudad Autónoma de Buenos Aires</span>
           <div style={{ display: "flex", gap: "1.5rem" }}>
-            <Link href="/privacidad" style={{ color: "var(--gray-400)", textDecoration: "none" }}>Privacidad</Link>
-            <Link href="/terminos" style={{ color: "var(--gray-400)", textDecoration: "none" }}>Términos</Link>
+            <Link href="/privacidad" style={{ color: "var(--gray-400)", textDecoration: "none" }}>
+              Privacidad
+            </Link>
+            <Link href="/terminos" style={{ color: "var(--gray-400)", textDecoration: "none" }}>
+              Términos
+            </Link>
           </div>
         </div>
       </div>

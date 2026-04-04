@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 40" fill="none">
+  <!-- Marca: dos bocas / burbujas que se cruzan (recomendación de boca en boca) -->
+  <g transform="translate(4 4)">
+    <path
+      fill="#1e40af"
+      d="M14 4C8.48 4 4 8.03 4 13.2c0 2.8 1.52 5.28 3.88 6.88L4 28l8.4-4.2c.52.08 1.06.12 1.6.12 5.52 0 10-4.03 10-9.2S23.52 4 14 4Z"
+    />
+    <path
+      fill="#2563eb"
+      d="M30 0c-6.08 0-11 4.48-11 10 0 3.1 1.68 5.86 4.3 7.64L18 32l9.24-4.62c.57.1 1.16.14 1.76.14 6.08 0 11-4.48 11-10S36.08 0 30 0Z"
+    />
+  </g>
+  <text
+    x="48"
+    y="27"
+    fill="#1e40af"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="18"
+    font-weight="700"
+    letter-spacing="-0.02em"
+  >
+    De boca a boca
+  </text>
+</svg>

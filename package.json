@@ -21,7 +21,8 @@
     "db:align-schema": "tsx scripts/align-sqlite-schema.ts",
     "features": "tsx scripts/feature-status.ts",
     "test": "tsx --test lib/**/*.test.ts",
-    "preview": "npm run build && vinext start"
+    "preview": "npm run build && vinext start",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "keywords": [],
   "author": "",
@@ -71,7 +72,9 @@
     "nitro": "^3.0.260311-beta",
     "postcss": "^8.5.8",
     "react-server-dom-webpack": "^19.2.4",
+    "sharp": "^0.34.5",
     "tailwindcss": "^4.2.2",
+    "to-ico": "^1.1.5",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vite": "^8.0.3"
