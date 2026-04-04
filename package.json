@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vinext dev",
-    "build": "vinext build",
-    "deploy": "vinext deploy",
-    "deploy:wrangler": "wrangler deploy",
+    "build": "vinext build && node scripts/copy-rsc-manifest.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:vinext": "vinext deploy",
+    "deploy:wrangler": "node scripts/copy-rsc-manifest.mjs && wrangler deploy",
     "start": "vinext start",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",

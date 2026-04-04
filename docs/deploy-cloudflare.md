@@ -11,9 +11,11 @@ En **Cloudflare Pages** (o el pipeline que uses):
 | Campo | Valor recomendado |
 |-------|-------------------|
 | Build command | `npm ci && npm run build` (o `npm run build`) |
-| Deploy command | `npx wrangler deploy` o `npm run deploy:wrangler` (si el build ya corrió). Alternativa todo-en-uno: `npm run deploy` (`vinext deploy`). |
+| Deploy command | `npm run deploy` (`npm run build && wrangler deploy`) o, si el build ya corrió, `npm run deploy:wrangler` (copia el manifiesto RSC y ejecuta Wrangler). |
 
-Si el build y el deploy son dos pasos, el segundo solo debe subir artefactos: **no** hace falta volver a buildear si ya generaste `dist/` con `vinext build`. Hace falta que el repo tenga `vite.config.ts` y `wrangler.jsonc` en la raíz (commiteados).
+Tras el build, el script `scripts/copy-rsc-manifest.mjs` copia `dist/server/__vite_rsc_assets_manifest.js` a `dist/<nombre-worker>/`, porque el bundle del Worker importa ese archivo como módulo vecino de `index.js`. Sin ese paso, la API de Cloudflare responde error **10021** (`No such module "__vite_rsc_assets_manifest.js"`). **`npx vinext deploy` por sí solo no ejecuta ese paso** (usa el build interno de Vite, no `npm run build`); usá `npm run deploy` o `npm run build` antes de `wrangler deploy` / `deploy:wrangler`.
+
+Si el build y el deploy son dos pasos, el primero debe ser **`npm run build`** (no solo `vinext build`), para que corra la copia del manifiesto RSC. El segundo puede ser **`npx wrangler deploy`** o **`npm run deploy:wrangler`** (este último vuelve a copiar el manifiesto por si el build fue solo `vinext build`).
 
 **Nota:** `app/globals.css` importa `tailwindcss/index.css` (no el bare `tailwindcss`) para que PostCSS no falle cuando Wrangler/Vite procesa los CSS.
 
