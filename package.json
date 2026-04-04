@@ -7,6 +7,7 @@
     "dev": "vinext dev",
     "build": "vinext build",
     "deploy": "vinext deploy",
+    "deploy:wrangler": "wrangler deploy",
     "start": "vinext start",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
@@ -21,7 +22,8 @@
     "db:ensure-forum-format": "tsx scripts/ensure-forum-body-format-columns.ts",
     "db:align-schema": "tsx scripts/align-sqlite-schema.ts",
     "features": "tsx scripts/feature-status.ts",
-    "test": "tsx --test lib/**/*.test.ts"
+    "test": "tsx --test lib/**/*.test.ts",
+    "preview": "npm run build && wrangler dev"
   },
   "keywords": [],
   "author": "",
