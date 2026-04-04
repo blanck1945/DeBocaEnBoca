@@ -14,6 +14,7 @@ function sanitizeRoleOnSignUp(raw: unknown): "user" | "oficio" {
 }
 
 export const auth = betterAuth({
+  secret: process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET,
   database: drizzleAdapter(db, {
     provider: "sqlite",
     schema: {

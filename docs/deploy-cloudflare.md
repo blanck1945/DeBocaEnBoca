@@ -37,7 +37,7 @@ Definí en el dashboard las mismas variables que en [`.env.example`](../.env.exa
 
 **Turso / base de datos:** en el Worker, `TURSO_DATABASE_URL` debe ser la URL **remota** (`https://…` de Turso), no un `file:`. En local el default puede ser SQLite en disco; en Workers el cliente LibSQL solo admite URLs remotas. Si falta la variable en la validación de deploy, la app usa un placeholder interno solo para que el script pase la comprobación de Cloudflare; en **runtime** tenés que tener `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN` configurados como secretos o variables del proyecto.
 
-**Auth (Better Auth):** definí `BETTER_AUTH_URL` y `NEXT_PUBLIC_APP_URL` con la URL pública del sitio (por ejemplo `https://tu-proyecto.workers.dev` o tu dominio). El cliente de auth usa `window.location.origin` en el navegador para no apuntar a `http://localhost:3000` (eso provoca CORS / bloqueo de loopback desde HTTPS). En Cloudflare Pages/Workers, cargá esas variables en el entorno de **build** y de **runtime** según corresponda.
+**Auth (Better Auth):** definí `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` y `NEXT_PUBLIC_APP_URL` en el **Worker** (runtime), no solo en el build de Pages. El `worker/index.ts` copia las cadenas del objeto `env` de Cloudflare a `process.env` antes de cargar la app, para que Better Auth y la DB vean los secretos al iniciar. El cliente de auth usa `window.location.origin` en el navegador. Tras cambiar el secret, borrá cookies del sitio o cerrá sesión.
 
 ## Autenticación Cloudflare / Wrangler
 
