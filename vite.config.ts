@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import vinext from "vinext";
 import { nitro } from "nitro/vite";
 
+import { cloudflare } from "@cloudflare/vite-plugin";
+
 /**
  * Despliegue en **Vercel** vía Nitro (`NITRO_PRESET=vercel` en `npm run build`).
  *
@@ -11,5 +13,5 @@ import { nitro } from "nitro/vite";
 export default defineConfig(({ command }) => ({
   /** Permite `import.meta.env.NEXT_PUBLIC_*` en el cliente (misma convención que Next). */
   envPrefix: ["VITE_", "NEXT_PUBLIC_"],
-  plugins: [vinext(), ...(command === "build" ? [nitro()] : [])],
+  plugins: [vinext(), ...(command === "build" ? [nitro()] : []), cloudflare()],
 }));
